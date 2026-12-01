@@ -9,6 +9,8 @@
 
 **La wiki del trabajo.**
 
+<a href="https://github.com/sponsors/athomo001"><img src="https://img.shields.io/badge/Sponsor-GitHub%20Sponsors-ea4aaa?style=for-the-badge&logo=githubsponsors&logoColor=white" alt="Sponsor en GitHub Sponsors" /></a>
+
 [Releases](https://github.com/athomo001/kudawiki/releases) · [Instalar con Docker](deploy/README.md) · [Seguridad](SECURITY.md) · [Cambios](CHANGELOG.md) · [Fases](FASES.md)
 
 </div>
