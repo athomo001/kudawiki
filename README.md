@@ -11,7 +11,7 @@
 
 <a href="https://github.com/sponsors/athomo001"><img src="https://img.shields.io/badge/Sponsor-GitHub%20Sponsors-ea4aaa?style=for-the-badge&logo=githubsponsors&logoColor=white" alt="Sponsor en GitHub Sponsors" /></a>
 
-[Releases](https://github.com/athomo001/kudawiki/releases) · [Instalar con Docker](deploy/README.md) · [Seguridad](SECURITY.md) · [Cambios](CHANGELOG.md) · [Fases](FASES.md)
+[Releases](https://github.com/athomo001/kudawiki/releases) · [Instalar con Docker](deploy/README.md) · [Seguridad](SECURITY.md) · [Cambios](CHANGELOG.md) · [Fases](FASES.md) · [Licencia](LICENSE)
 
 </div>
 
@@ -21,6 +21,25 @@
 ## Qué es
 
 Kudawiki es una **wiki corporativa ligera y autocontenida** para organizaciones que necesitan **aislamiento estricto de la información entre áreas** (TI, Finanzas, RRHH…). Cada área es un espacio de trabajo independiente: sus páginas, archivos y búsquedas no existen para quien no es miembro. Todo va en **un solo binario** (backend, SQLite e interfaz) que corre en **un solo contenedor Docker**, sin servicios externos y sin internet.
+
+## Comparación
+
+| | Wiki convencional (tipo MediaWiki) | Wiki.js 2.x | **Kudawiki** |
+| :--- | :--- | :--- | :--- |
+| **Hecha con** | PHP y una base de datos aparte (MySQL, MariaDB, PostgreSQL) | JavaScript sobre Node.js, con Vue, y una base de datos aparte (PostgreSQL recomendado) | **Go + Svelte**, con SQLite adentro: un solo binario en un contenedor, sin internet |
+| **Consumo de recursos** | PHP, servidor web y base de datos, cada uno con lo suyo | El proceso ronda 70 MB, pero pide **1 GB de RAM** como mínimo y 2 núcleos, más PostgreSQL aparte | **~45 MB** en reposo, con picos de ~180 MB al iniciar sesiones (cada inicio usa 64 MiB a propósito, para frenar ataques a las contraseñas); sin base de datos aparte |
+| **Quién ve qué** | Pensada para que todos lean todo; restringir lectura no es su diseño | Un solo espacio con reglas por ruta o etiqueta: una regla olvidada expone contenido | **Áreas aisladas** más niveles N1–N3; lo que no se puede ver responde igual que lo que no existe, verificado por tests |
+| **Contenido muy sensible** | ❌ | ❌ | **Sellados cifrados**: robar la base o los respaldos no los expone |
+| **Aprobar cambios** | Con extensiones | ❌ | ✅ Propuestas con aprobación |
+| **Vigencia y acuse de lectura** | ❌ | ❌ | ✅ Dueño, revisión periódica, acuse y cuestionarios |
+| **Active Directory** | Con extensiones | Grupos solo al iniciar sesión: una baja en AD no se nota si la persona no vuelve | ✅ Sincronización periódica con bajas automáticas y grupos anidados |
+| **SSO (OIDC, SAML)** | Con extensiones | ✅ | ⏳ En F9-B |
+| **Segundo factor** | Con extensión | TOTP, que activa el admin | ✅ TOTP y passkeys, cada persona los activa |
+| **Auditoría** | Registro de cambios | Registro sin cadena de integridad | ✅ Cadena de hashes, syslog y paquete para auditores |
+| **Respaldos** | Aparte (base y archivos) | Sincroniza contenido a Git u otros destinos; la base, aparte | ✅ Diarios, cifrados a S3 y con restauración probada sola |
+| **Licencia** | GPL-2.0 o posterior | AGPL-3.0 | [AGPL-3.0](LICENSE) |
+
+*Wiki convencional: MediaWiki sin extensiones. Wiki.js: la 2.x estable; la 3.x sigue en beta. Revisado el 2026-12-14. Los números de Wiki.js son los de su documentación; los de Kudawiki se midieron el 2026-12-14 con el binario real, en reposo y después de 900 peticiones (900 usaron 3 s de CPU).*
 
 ## Qué hace hoy
 
@@ -48,7 +67,7 @@ Kudawiki es una **wiki corporativa ligera y autocontenida** para organizaciones 
 
 ### Identidad
 
-- Cuentas locales, LDAP y Active Directory (AD, Samba AD, OpenLDAP, FreeIPA, 389 DS) con sincronización y bajas automáticas.
+- Cuentas locales, LDAP y Active Directory (AD, Samba AD, OpenLDAP, FreeIPA, 389 DS) con sincronización y bajas automáticas. Una cuenta creada a mano que después entra con el directorio pasa a ser de él con todo su contenido; el superadmin conserva su contraseña local y entra con las dos.
 - Segundo factor con TOTP o passkeys, sesiones visibles y recuperación de contraseña por correo.
 - Condiciones de uso que cada persona acepta al entrar, con registro de quién y cuándo.
 
@@ -157,10 +176,9 @@ Los mensajes de commit van en español con el prefijo de [Conventional Commits](
 | F8 · Endurecimiento y v1.0 | ✅ Hecha (la etiqueta v1.0.0 sale con el próximo push) |
 | F8-B · Faltantes antes de v1.0 | ✅ Hecha |
 | F9 · Hardening (SOC 2, ISO 27701, ISO 27001) | ⚪ Análisis de brechas hecho; los pasos esperan aprobación |
-| F9-B · SSO: OIDC y SAML 2.0 | ⚪ Decidida el 2026-12-14; sin empezar |
 | F10 · Después de v1.0 | ⚪ Comentarios, PDF, gestión documental, MCP… |
 
-Detalle en [FASES.md](FASES.md) · cambios en [CHANGELOG.md](CHANGELOG.md).
+cambios en [CHANGELOG.md](CHANGELOG.md).
 
 ## El nombre
 
@@ -170,4 +188,6 @@ El logo son tres capas apiladas, una por área: cada área de trabajo tiene su p
 
 ## Licencia
 
-Privada: todos los derechos reservados. Ver [LICENSE](LICENSE).
+Copyright (c) 2026 athomo001. Kudawiki se distribuye bajo la [GNU Affero General Public License v3.0](LICENSE) (AGPL-3.0): se puede usar, estudiar, modificar y redistribuir, y quien ofrezca una versión modificada a otras personas por la red tiene que entregarles su código fuente.
+
+Cada versión trae `LICENSE` y `THIRD_PARTY_NOTICES.txt`, con el copyright y la licencia de las librerías de terceros que lleva adentro: como archivos del release y en `/licenses/` dentro de la imagen.

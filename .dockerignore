@@ -6,6 +6,9 @@
 !cmd/
 !internal/
 !ui/
+# Licencias que van en la imagen (ADR-0015); THIRD_PARTY_NOTICES.txt lo arma `make notices`.
+!LICENSE
+!THIRD_PARTY_NOTICES.txt
 ui/node_modules/
 ui/dist/
 **/*_test.go

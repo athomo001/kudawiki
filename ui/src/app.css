@@ -1014,6 +1014,7 @@ mark { background: var(--kw-mark-bg); color: inherit; }
   display: flex; flex-wrap: wrap; justify-content: center; gap: 0.25rem 1.25rem; margin-top: auto;
   padding: 1.5rem 3rem; color: var(--kw-text-muted); font-size: 0.8125rem;
 }
+.site-footer a { color: inherit; }
 .print-only { display: none; }
 
 /* Administración → Apariencia */

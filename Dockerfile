@@ -37,9 +37,13 @@ ARG REVISION=
 LABEL org.opencontainers.image.title="Kudawiki" \
       org.opencontainers.image.description="La wiki del trabajo: wiki corporativa con aislamiento entre áreas" \
       org.opencontainers.image.source="https://github.com/athomo001/kudawiki" \
+      org.opencontainers.image.licenses="AGPL-3.0-only" \
       org.opencontainers.image.version="${VERSION}" \
       org.opencontainers.image.revision="${REVISION}"
 COPY --from=build /out/kudawiki /kudawiki
+# La licencia y los avisos de terceros viajan con el programa (ADR-0015). El corchete deja armar
+# la imagen sin `make notices` (el CI); release.yml lo corre antes y falla si no puede.
+COPY --from=build /src/LICENSE /src/THIRD_PARTY_NOTICE[S].txt /licenses/
 # Los volúmenes nuevos heredan este dueño: así el usuario sin privilegios puede escribir.
 COPY --from=build --chown=nonroot:nonroot /out/data /data
 COPY --from=build --chown=nonroot:nonroot /out/keys /keys

@@ -33,3 +33,5 @@ bin/
 
 # Certificados de prueba de los directorios de F6 (test/ldap/certs.sh los genera).
 test/ldap/.certs/
+# Lo arma `make notices` (ADR-0015); no se versiona.
+/THIRD_PARTY_NOTICES.txt

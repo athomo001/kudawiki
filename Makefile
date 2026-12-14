@@ -3,7 +3,7 @@ STATICCHECK := honnef.co/go/tools/cmd/staticcheck@v0.8.2
 GOVULNCHECK := golang.org/x/vuln/cmd/govulncheck@v1.9.0
 GOSEC := github.com/securego/gosec/v2/cmd/gosec@v2.30.0
 
-.PHONY: ui build test lint audit load e2e image
+.PHONY: ui build test lint audit load e2e image notices
 
 ui:
 	cd ui && pnpm install --frozen-lockfile && pnpm check && pnpm build
@@ -13,8 +13,14 @@ build: ui
 
 # La imagen con lo que hay en el disco, con el nombre que usa deploy/compose.yaml: se prueba con
 # KUDAWIKI_VERSION=dev en deploy/.env. Las versiones publicadas las arma release.yml.
-image:
+image: notices
 	docker build -t ghcr.io/athomo001/kudawiki:dev .
+
+# Los avisos de licencia de terceros que viajan con el binario y la imagen (ADR-0015). Lee
+# ui/node_modules (después de `make ui`) y el caché de módulos de Go; release.yml lo corre en
+# cada versión.
+notices:
+	go run .github/scripts/notices.go > THIRD_PARTY_NOTICES.txt
 
 test: ui
 	go test -race ./...

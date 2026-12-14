@@ -57,6 +57,10 @@ jobs:
             CGO_ENABLED=0 GOOS=linux GOARCH=$arch go build -trimpath -ldflags="-s -w -X main.version=${GITHUB_REF_NAME#v}" -o "dist/kudawiki-linux-$arch" ./cmd/kudawiki
           done
 
+      # La licencia y los avisos de terceros van en el release y en la imagen (ADR-0015).
+      - name: Licencias
+        run: make notices && cp LICENSE THIRD_PARTY_NOTICES.txt dist/
+
       # Del código y no del binario: así entran también las librerías de la UI embebida (pnpm-lock).
       - uses: anchore/sbom-action@66cbf4bc1f1c0d2edc94016e65bc221b6bb0ad6c # v0.24.3
         with:
