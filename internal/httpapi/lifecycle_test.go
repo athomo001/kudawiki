@@ -103,3 +103,63 @@ func TestAreaLifecycle(t *testing.T) {
 		}
 	}
 }
+
+// Área para toda la empresa (§3.6): marcada, toda cuenta activa es lectora, también las nuevas;
+// quien ya tenía un rol lo conserva. Solo el superadmin la marca.
+func TestEveryoneArea(t *testing.T) {
+	f := newFixture(t)
+	f.expect(t, "adminFin", "PUT", "/api/w/finanzas/pages/aviso", `{"title":"aviso","markdown":"x","base_revision":0}`, http.StatusNoContent)
+	base := "/api/admin/workspaces/" + f.wsID(t, "finanzas")
+	for _, who := range []string{"adminFin", "adminTI", "outsider"} {
+		if c := f.do(who, "PUT", base+"/everyone", `{"everyone":true}`).Code; c != http.StatusNotFound {
+			t.Errorf("%s marks the area: %d", who, c)
+		}
+	}
+	if c := f.do("outsider", "GET", "/api/w/finanzas/pages/aviso", "").Code; c != http.StatusNotFound {
+		t.Fatalf("outsider before: %d", c)
+	}
+	f.expect(t, "super", "PUT", base+"/everyone", `{"everyone":true}`, http.StatusNoContent)
+	for _, who := range []string{"outsider", "viewerTI", "editorTI"} {
+		if c := f.do(who, "GET", "/api/w/finanzas/pages/aviso", "").Code; c != http.StatusOK {
+			t.Errorf("%s reads the everyone area: %d", who, c)
+		}
+		if c := f.do(who, "PUT", "/api/w/finanzas/pages/aviso", `{"title":"x","markdown":"y","base_revision":1}`).Code; c != http.StatusNotFound {
+			t.Errorf("%s writes in it as a viewer: %d", who, c)
+		}
+	}
+	role := func(email string) (r string) {
+		t.Helper()
+		f.db.Read.QueryRow(`SELECT m.role FROM workspace_members m JOIN users u ON u.id = m.user_id JOIN workspaces w ON w.id = m.workspace_id
+			WHERE w.slug = 'finanzas' AND u.email = ?`, email).Scan(&r)
+		return r
+	}
+	if r := role("adminFin@empresa.cl"); r != "admin" {
+		t.Errorf("the admin keeps the role: %q", r)
+	}
+	// Una cuenta nueva entra sola, por cualquier camino de alta.
+	f.expect(t, "super", "POST", "/api/admin/users", `{"email":"nueva@empresa.cl","full_name":"Nueva"}`, http.StatusCreated)
+	if r := role("nueva@empresa.cl"); r != "viewer" {
+		t.Errorf("new account: %q, want viewer", r)
+	}
+	// Desmarcarla no saca a nadie: el admin decide.
+	f.expect(t, "super", "PUT", base+"/everyone", `{"everyone":false}`, http.StatusNoContent)
+	if r := role("outsider@empresa.cl"); r != "viewer" {
+		t.Errorf("after unmarking: %q", r)
+	}
+	f.expect(t, "super", "POST", "/api/admin/users", `{"email":"otra@empresa.cl","full_name":"Otra"}`, http.StatusCreated)
+	if r := role("otra@empresa.cl"); r != "" {
+		t.Errorf("new account after unmarking: %q", r)
+	}
+
+	// Purgar ahora: sin plazo de gracia, se borra todo en el momento.
+	f.reauth(t, "super")
+	f.expect(t, "super", "POST", base+"/delete", `{"confirm":"finanzas","purge_now":true}`, http.StatusOK)
+	for query, want := range map[string]int{
+		`SELECT COUNT(*) FROM workspaces WHERE slug = 'finanzas'`:  0,
+		`SELECT COUNT(*) FROM audit_log WHERE action = 'ws.purge'`: 1,
+	} {
+		if n := f.count(t, query); n != want {
+			t.Errorf("%s: %d, want %d", query, n, want)
+		}
+	}
+}

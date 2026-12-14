@@ -19,6 +19,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"testing/fstest"
@@ -409,6 +410,46 @@ func TestAreaAdminLimits(t *testing.T) {
 	id := areas[1]["id"] // ordenadas por nombre: Finanzas, TI
 	if w := f.do("super", "POST", "/api/admin/workspaces/"+id+"/members", `{"email":"viewerTI@empresa.cl","role":"admin"}`); w.Code != http.StatusNoContent {
 		t.Errorf("superadmin grants admin: %d %s", w.Code, w.Body)
+	}
+}
+
+// Las sugerencias de "Agregar persona" (§3.1): cuentas activas que no están en el área, desde la
+// segunda letra, para su admin y el superadmin. Para el resto, el 404 uniforme.
+func TestMemberCandidates(t *testing.T) {
+	f := newFixture(t)
+	emails := func(who, path string) []string {
+		t.Helper()
+		var out []struct{ Email string }
+		json.Unmarshal([]byte(f.expect(t, who, "GET", path, "", http.StatusOK)), &out)
+		var got []string
+		for _, c := range out {
+			got = append(got, c.Email)
+		}
+		return got
+	}
+	// Los de TI no salen: ya son miembros. Ordenados por correo.
+	want := []string{"adminFin@empresa.cl", "outsider@empresa.cl", "super@empresa.cl"}
+	if got := emails("adminTI", "/api/w/ti/members/candidates?q=EMPRESA"); !slices.Equal(got, want) {
+		t.Errorf("area admin: %v, want %v", got, want)
+	}
+	if got := emails("super", "/api/admin/workspaces/"+f.wsID(t, "ti")+"/members/candidates?q=empresa"); !slices.Equal(got, want) {
+		t.Errorf("superadmin: %v, want %v", got, want)
+	}
+	if got := emails("adminTI", "/api/w/ti/members/candidates?q=outs"); !slices.Equal(got, []string{"outsider@empresa.cl"}) {
+		t.Errorf("by name: %v", got)
+	}
+	// Una letra no sugiere nada, y los comodines de LIKE se buscan como texto.
+	for _, q := range []string{"o", "%25%25", "__"} {
+		if got := emails("adminTI", "/api/w/ti/members/candidates?q="+q); len(got) != 0 {
+			t.Errorf("q=%s: %v, want nothing", q, got)
+		}
+	}
+	// Quien está dejando la wiki no se sugiere.
+	if _, err := f.db.Write.Exec(`UPDATE users SET offboarding_at = datetime('now', '+30 days') WHERE email = 'outsider@empresa.cl'`); err != nil {
+		t.Fatal(err)
+	}
+	if got := emails("adminTI", "/api/w/ti/members/candidates?q=outs"); len(got) != 0 {
+		t.Errorf("offboarding: %v", got)
 	}
 }
 

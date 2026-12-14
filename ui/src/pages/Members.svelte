@@ -61,11 +61,29 @@
     run(async () => {
       await api('POST', endpoint, { email, role });
       email = '';
+      candidates = [];
       adding = false;
     });
   }
 
-  // Cambiar el rol en la fila es el mismo pedido que agregar: pide la reautenticación (§8.2).
+  // Cuentas que coinciden con lo escrito, para no tipear el correo entero (§3.1). El servidor solo
+  // responde desde la segunda letra; una respuesta que llega tarde no pisa a la de lo último escrito.
+  let candidates = $state<{ email: string; full_name: string }[]>([]);
+  let suggestTimer: ReturnType<typeof setTimeout> | undefined;
+  function suggest() {
+    clearTimeout(suggestTimer);
+    const q = email.trim();
+    if (q.length < 2) {
+      candidates = [];
+      return;
+    }
+    suggestTimer = setTimeout(async () => {
+      const found = await api<typeof candidates>('GET', `${endpoint}/candidates?q=${encodeURIComponent(q)}`).catch(() => []);
+      if (q === email.trim()) candidates = found;
+    }, 200);
+  }
+
+  // Cambiar el rol en la fila es el mismo pedido que agregar.
   function changeRole(m: Member, to: Role) {
     if (to === m.role) return;
     run(() => api('POST', endpoint, { email: m.email, role: to }));
@@ -184,7 +202,13 @@
 
 <Dialog title={t('members.add_person')} bind:open={adding}>
   <form class="stack" onsubmit={add}>
-    <label class="field">{t('auth.email')} <input type="email" required bind:value={email} /></label>
+    <label class="field">
+      {t('auth.email')}
+      <input type="email" required autocomplete="off" list="member-candidates" bind:value={email} oninput={suggest} />
+    </label>
+    <datalist id="member-candidates">
+      {#each candidates as c (c.email)}<option value={c.email}>{c.full_name}</option>{/each}
+    </datalist>
     <label class="field">
       {t('members.role')}
       <select bind:value={role}>

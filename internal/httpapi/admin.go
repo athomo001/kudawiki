@@ -38,6 +38,7 @@ func (a api) adminRoutes(r chi.Router) {
 	// Ciclo de vida (§3.5): borrar pide reautenticarse; cancelar el borrado, no.
 	r.Put("/workspaces/{id}/status", a.setWorkspaceStatus)
 	r.Put("/workspaces/{id}/slug", a.setWorkspaceSlug)
+	r.Put("/workspaces/{id}/everyone", a.setWorkspaceEveryone)
 	r.With(a.requireReauth).Post("/workspaces/{id}/delete", a.deleteWorkspace)
 	r.Delete("/workspaces/{id}/delete", a.cancelWorkspaceDelete)
 	// Traslado entre áreas (§4.13): la vista previa no cambia nada; el traslado pide reautenticarse.
@@ -175,7 +176,7 @@ func (a api) listWorkspaces(w http.ResponseWriter, r *http.Request) {
 			st.Admins = []string{}
 		}
 		out[i] = map[string]any{"id": x.ID, "slug": x.Slug, "name": x.Name, "description": x.Description,
-			"members": st.Members, "pages": st.Pages, "admins": st.Admins, "status": x.Status}
+			"members": st.Members, "pages": st.Pages, "admins": st.Admins, "status": x.Status, "everyone": x.Everyone}
 		if x.DeleteAt != nil {
 			out[i]["delete_at"] = x.DeleteAt.UTC()
 		}

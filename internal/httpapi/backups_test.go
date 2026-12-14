@@ -160,23 +160,12 @@ func TestBackupDelete(t *testing.T) {
 		t.Error("a file outside the folder was deleted")
 	}
 
-	st := f.backupsState(t)
-	prot := map[string]bool{}
-	for _, b := range st.Backups {
-		prot[b.Name] = b.Protected
-	}
-	if !prot[verified.Name] || !prot[preReset] || prot[daily] {
-		t.Errorf("protected flags: %v", prot)
-	}
-	for _, name := range []string{verified.Name, preReset} {
-		if w := f.do("super", "DELETE", "/api/admin/backups/"+name, ""); w.Code != http.StatusConflict ||
-			!strings.Contains(w.Body.String(), "backup_protected") {
-			t.Errorf("protected %s: %d %s", name, w.Code, w.Body)
+	// Se borra cualquiera, también el último probado y el de antes de borrar todo (decisión del
+	// dueño del 2026-12-14: con el tiempo abultan).
+	for _, name := range []string{verified.Name, preReset, daily} {
+		if w := f.do("super", "DELETE", "/api/admin/backups/"+name, ""); w.Code != http.StatusNoContent {
+			t.Fatalf("delete %s: %d %s", name, w.Code, w.Body)
 		}
-	}
-
-	if w := f.do("super", "DELETE", "/api/admin/backups/"+daily, ""); w.Code != http.StatusNoContent {
-		t.Fatalf("delete: %d %s", w.Code, w.Body)
 	}
 	if _, err := os.Stat(filepath.Join(f.backupDir, daily)); !os.IsNotExist(err) {
 		t.Errorf("still there: %v", err)
@@ -184,7 +173,7 @@ func TestBackupDelete(t *testing.T) {
 	if n := f.count(t, `SELECT COUNT(*) FROM audit_log WHERE action = 'backup.delete' AND target_id = ? AND actor_id = ?`, daily, f.users["super"]); n != 1 {
 		t.Errorf("audit: %d events", n)
 	}
-	if len(f.backupsState(t).Backups) != 2 {
+	if len(f.backupsState(t).Backups) != 0 {
 		t.Error("the list still shows the deleted backup")
 	}
 }
@@ -293,7 +282,8 @@ func TestReset(t *testing.T) {
 
 	for query, want := range map[string]int{
 		`SELECT COUNT(*) FROM users`:                                                1,
-		`SELECT COUNT(*) FROM workspaces WHERE kind = 'area'`:                       0,
+		`SELECT COUNT(*) FROM workspaces WHERE kind = 'area'`:                       1, // General, como una instalación nueva (§3.6)
+		`SELECT COUNT(*) FROM workspaces WHERE slug = 'general' AND everyone = 1`:   1,
 		`SELECT COUNT(*) FROM workspaces WHERE kind = 'personal'`:                   1, // el del superadmin, vacío
 		`SELECT COUNT(*) FROM pages`:                                                0,
 		`SELECT COUNT(*) FROM pages_fts`:                                            0,
@@ -331,5 +321,30 @@ func TestReset(t *testing.T) {
 	}
 	if w := f.do("super", "GET", "/api/w/ti/pages/manual", ""); w.Code != http.StatusNotFound {
 		t.Errorf("page after reset: %d", w.Code)
+	}
+	// En General quien borró es admin.
+	f.expect(t, "super", "GET", "/api/w/general/members", "", http.StatusOK)
+
+	// Sin "también la configuración", la configuración del sitio quedó; con ella, se va entera.
+	f.expect(t, "super", "PATCH", "/api/admin/site", `{"title":"Wiki de prueba"}`, http.StatusOK)
+	if n := f.count(t, `SELECT COUNT(*) FROM site_settings`); n == 0 {
+		t.Fatal("no site settings to reset")
+	}
+	if w := f.do("super", "POST", "/api/admin/reset", `{"confirm":"BORRAR TODO","config":true}`); w.Code != http.StatusAccepted {
+		t.Fatalf("reset with config: %d %s", w.Code, w.Body)
+	}
+	if st := f.backupsState(t); st.Last == nil || !st.Last.OK {
+		t.Fatalf("reset with config result: %+v", st.Last)
+	}
+	for query, want := range map[string]int{
+		`SELECT COUNT(*) FROM site_settings`:                                      0,
+		`SELECT COUNT(*) FROM site_assets`:                                        0,
+		`SELECT COUNT(*) FROM users`:                                              1,
+		`SELECT COUNT(*) FROM workspaces WHERE slug = 'general' AND everyone = 1`: 1,
+		`SELECT COUNT(*) FROM audit_log WHERE action = 'site.reset'`:              2,
+	} {
+		if n := f.count(t, query); n != want {
+			t.Errorf("config reset: %s: %d, want %d", query, n, want)
+		}
 	}
 }

@@ -28,7 +28,6 @@ var (
 	ErrConfirm = errors.New("reset_confirm_wrong") // la frase de "Borrar todo" no coincide
 	// El último respaldo que se probó restaurar y los de antes de "Borrar todo" no se borran
 	// desde el panel (F8-B.6): son la vuelta atrás que se sabe que funciona.
-	ErrProtected = errors.New("backup_protected")
 )
 
 // Mask reemplaza a la clave secreta del destino: nunca sale hacia el navegador, y reenviarla

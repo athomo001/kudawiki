@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/athomo001/kudawiki/internal/repo"
 	"github.com/athomo001/kudawiki/internal/workspace"
@@ -135,11 +136,33 @@ func (a api) requireRank(min int) func(http.Handler) http.Handler {
 
 // memberRoutes las comparten el admin de área y el panel del superadmin; las diferencias
 // de permisos (quién da el rol admin) las decide workspace.Service, no la ruta. Agregar a alguien,
-// cambiarle el rol o quitárselo es cambiar roles: pide reautenticarse (§8.2).
+// cambiarle el rol o quitárselo no pide reautenticarse (decisión del dueño del 2026-12-14, §8.2):
+// queda en la auditoría y avisa a la persona.
 func (a api) memberRoutes(r chi.Router) {
 	r.Get("/", a.listMembers)
-	r.With(a.requireReauth).Post("/", a.setMember)
-	r.With(a.requireReauth).Delete("/{user_id}", a.removeMember)
+	r.Get("/candidates", a.memberCandidates)
+	r.Post("/", a.setMember)
+	r.Delete("/{user_id}", a.removeMember)
+}
+
+// memberCandidates sugiere cuentas para "Agregar persona" desde la segunda letra (§3.1): pocas,
+// para que el diálogo no sirva para bajar la lista entera de la wiki.
+func (a api) memberCandidates(w http.ResponseWriter, r *http.Request) {
+	q := strings.TrimSpace(r.URL.Query().Get("q"))
+	out := []map[string]string{}
+	if n := utf8.RuneCountInString(q); n < 2 || n > 100 {
+		a.json(w, http.StatusOK, out)
+		return
+	}
+	ms, err := a.Read.MemberCandidates(r.Context(), scopeOf(r), q, 8)
+	if err != nil {
+		a.fail(w, r, err)
+		return
+	}
+	for _, m := range ms {
+		out = append(out, map[string]string{"email": m.Email, "full_name": m.FullName})
+	}
+	a.json(w, http.StatusOK, out)
 }
 
 func actor(r *http.Request) workspace.Actor {

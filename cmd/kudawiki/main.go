@@ -253,7 +253,18 @@ func initDB(ctx context.Context, cfg config.Config, email, name, password string
 	if err != nil {
 		return err
 	}
-	return svc.CreateSuperadmin(ctx, email, name, password)
+	if err := svc.CreateSuperadmin(ctx, email, name, password); err != nil {
+		return err
+	}
+	// El área General (§3.6): lo que toda la empresa lee, con el superadmin de admin. Así una
+	// cuenta nueva sin otras áreas ya tiene algo que ver.
+	store := repo.New(db)
+	u, err := store.UserByEmail(ctx, strings.TrimSpace(email))
+	if err != nil {
+		return err
+	}
+	_, err = store.CreateDefaultArea(ctx, u.ID)
+	return err
 }
 
 // readPassword nunca acepta la contraseña por flag (quedaría en el historial de la shell).

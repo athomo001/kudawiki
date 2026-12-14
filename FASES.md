@@ -221,6 +221,13 @@ Pedidos del dueño para antes de v1.0. Decisiones del 2026-11-03: el superadmin 
 
 - [x] Corregir los hallazgos de la revisión de código del 2026-12-14 *(`spec/revision-codigo-2026-12-14.md`: seguridad KW-01 a KW-10, directorio KL-01 a KL-05, calidad KQ-01 a KQ-09, interfaz KU-01 a KU-08 y cumplimiento KC-01, KC-02, KC-04 y KC-05, con las decisiones del dueño del mismo día. Quedan sin cambios, por decisión del dueño, KU-09 y KC-03)*
 - [x] Condiciones de uso con aceptación registrada *(§8.8, revisión KC-04, 2026-12-14)*
+- [x] Al agregar una persona a un área, sugerir las cuentas que existen en vez de escribir el correo entero *(§3.1, pedido del dueño del 2026-12-14)*
+- [x] Área **General** para toda la empresa, que trae la instalación, con el superadmin de admin *(§3.6, pedido del dueño del 2026-12-14)*
+- [x] Purgar un área en el momento, sin plazo de gracia *(§3.5, 2026-12-14)*
+- [x] Borrar todo, también la configuración, para quedar como recién instalado *(§13.12, 2026-12-14)*
+- [x] Agregar personas a un área sin pedir la contraseña cada vez *(§8.2, 2026-12-14)*
+- [x] Poder borrar cualquier respaldo, también los de antes de borrar todo *(§13.3, 2026-12-14)*
+- [x] Árbol con las carpetas cerradas, como Wiki.js, y migas de pan con enlace a cada carpeta *(§15, pedido del dueño del 2026-12-14)*
 
 **Criterio de salida:** los pedidos de arriba construidos y probados (Go, contención, Chrome), con la documentación al día.
 

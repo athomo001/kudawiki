@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"strings"
 )
 
 // WipeReport es lo que borró Wipe, para la auditoría: cantidades, nunca nombres.
@@ -21,7 +22,11 @@ type WipeReport struct {
 // configuración del sitio (marca, correo, directorio), la auditoría, que es evidencia (§11.2), y
 // el estado de los respaldos. Con secure_delete, como al borrar un sellado (§6): lo borrado no
 // queda legible en las páginas libres de la base. Devuelve los archivos para borrarlos del disco.
-func (r *Repo) Wipe(ctx context.Context, keep string) (WipeReport, []MediaFile, error) {
+//
+// Con config (pedido del dueño del 2026-12-14) también se borra la configuración del sitio (marca,
+// correo, directorio, respaldos, condiciones): queda como recién instalada. La auditoría y el
+// estado de los respaldos siguen quedando, y la llave maestra no se toca.
+func (r *Repo) Wipe(ctx context.Context, keep string, config bool) (WipeReport, []MediaFile, error) {
 	var rep WipeReport
 	if _, err := r.db.Write.ExecContext(ctx, `PRAGMA secure_delete = ON`); err != nil {
 		return rep, nil, err
@@ -77,8 +82,18 @@ func (r *Repo) Wipe(ctx context.Context, keep string) (WipeReport, []MediaFile, 
 		{`DELETE FROM auth_tokens WHERE created_by IS NOT NULL AND created_by <> ?`, []any{keep}},
 		{`DELETE FROM users WHERE id <> ?`, []any{keep}},
 	} {
+		if config && (strings.HasPrefix(q.sql, "UPDATE site_")) {
+			continue // se borran enteras abajo
+		}
 		if _, err := tx.ExecContext(ctx, q.sql, q.args...); err != nil {
 			return rep, nil, err
+		}
+	}
+	if config {
+		for _, q := range []string{`DELETE FROM site_settings`, `DELETE FROM site_assets`} {
+			if _, err := tx.ExecContext(ctx, q); err != nil {
+				return rep, nil, err
+			}
 		}
 	}
 	if err := tx.Commit(); err != nil {

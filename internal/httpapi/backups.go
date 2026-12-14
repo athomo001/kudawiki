@@ -96,11 +96,12 @@ func (a api) downloadBackup(w http.ResponseWriter, r *http.Request) {
 func (a api) resetSite(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		Confirm string `json:"confirm"`
+		Config  bool   `json:"config"`
 	}
 	if !a.decode(w, r, &body) {
 		return
 	}
-	if err := a.Backups.Reset(r.Context(), currentUser(r).ID, body.Confirm); err != nil {
+	if err := a.Backups.Reset(r.Context(), currentUser(r).ID, body.Confirm, body.Config); err != nil {
 		a.fail(w, r, err)
 		return
 	}

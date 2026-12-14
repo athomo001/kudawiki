@@ -137,7 +137,8 @@
   });
 
   // Al entrar se cae directo en la wiki (SPEC §15): en la última área abierta en este navegador,
-  // si la persona sigue siendo miembro, o en la primera. Inicio queda solo para quien no tiene
+  // si la persona sigue siendo miembro, o en la primera propia; General (§3.6), la de toda la
+  // empresa, solo si no tiene otra. Inicio queda solo para quien no tiene
   // áreas. El identificador del área ya está en el historial del navegador: guardarlo no agrega nada.
   const LAST_AREA_KEY = 'kw.last_area';
   $effect(() => {
@@ -148,7 +149,7 @@
     } catch {
       // sin almacenamiento (modo privado estricto): la primera área
     }
-    const to = me.workspaces.find((w) => w.slug === last) ?? me.workspaces[0];
+    const to = me.workspaces.find((w) => w.slug === last) ?? me.workspaces.find((w) => !w.everyone) ?? me.workspaces[0];
     if (to) navigate(`/w/${to.slug}`, { replace: true });
   });
   // La dirección vieja de un área renombrada (B17) lleva a la nueva, con el mismo resto de ruta.

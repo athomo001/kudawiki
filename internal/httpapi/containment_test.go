@@ -254,6 +254,7 @@ func probes(s seeded, lvl int) []probe {
 		{"/api/w/{ws}/audit", "GET", "/api/w/ti/audit", "", 3, false, 200},
 		{"/api/w/{ws}/audit/export", "GET", "/api/w/ti/audit/export?format=jsonl", "", 3, false, 200},
 		{"/api/w/{ws}/members/", "GET", "/api/w/ti/members", "", 3, false, 200},
+		{"/api/w/{ws}/members/candidates", "GET", "/api/w/ti/members/candidates?q=empresa", "", 3, false, 200},
 		{"/api/w/{ws}/settings", "GET", "/api/w/ti/settings", "", 3, false, 200},
 		{"/api/w/{ws}/health", "GET", "/api/w/ti/health", "", 3, false, 200},
 		{"/api/w/{ws}/access-review", "GET", "/api/w/ti/access-review", "", 3, false, 200},
@@ -480,6 +481,8 @@ func TestEveryRouteIsInTheMatrix(t *testing.T) {
 		"POST /api/w/{ws}/import", "GET /api/me/areas/export",
 		// Ciclo de vida de un área, del superadmin: TestAreaLifecycle.
 		"PUT /api/admin/workspaces/{id}/status", "PUT /api/admin/workspaces/{id}/slug",
+		// Área para toda la empresa (§3.6), del superadmin: TestEveryoneArea.
+		"PUT /api/admin/workspaces/{id}/everyone",
 		"POST /api/admin/workspaces/{id}/delete", "DELETE /api/admin/workspaces/{id}/delete",
 		// Respaldos y Borrar todo, del superadmin (F8-B): TestBackupsAdmin y TestReset. Borrar un
 		// respaldo (F8-B.6): TestBackupsAdmin (404 a todos menos al superadmin) y TestBackupDelete.
@@ -500,6 +503,8 @@ func TestEveryRouteIsInTheMatrix(t *testing.T) {
 		"GET /api/admin/password-policy", "PUT /api/admin/password-policy",
 		"GET /api/admin/users", "POST /api/admin/users", "GET /api/admin/health", "POST /api/admin/users/{id}/invite", "GET /api/admin/workspaces", "POST /api/admin/workspaces", "PATCH /api/admin/workspaces/{id}",
 		"GET /api/admin/workspaces/{id}/members/", "POST /api/admin/workspaces/{id}/members/",
+		// Sugerencias de "Agregar persona" en el panel del superadmin: TestMemberCandidates.
+		"GET /api/admin/workspaces/{id}/members/candidates",
 		"DELETE /api/admin/workspaces/{id}/members/{user_id}",
 		"GET /api/admin/site", "PATCH /api/admin/site", "POST /api/admin/site/preview",
 		"PUT /api/admin/site/assets/{kind}", "DELETE /api/admin/site/assets/{kind}", "GET /_site/{name}",

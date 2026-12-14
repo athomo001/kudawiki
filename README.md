@@ -77,6 +77,21 @@ docker compose up -d
 
 Queda en <http://localhost:8080>. Para usarla en red se publica con TLS detrás de un proxy inverso, y la llave maestra se guarda fuera del servidor: sin ella, los documentos sellados no se pueden abrir. El manual completo, con la verificación de la firma, el proxy, la llave y cómo actualizar, está en **[deploy/README.md](deploy/README.md)**.
 
+La instalación trae el área **General**, para lo que toda la empresa tiene que leer: toda cuenta es lectora, también las que se creen después, y quien hizo `init` es su admin.
+
+### Actualizar
+
+En la carpeta donde está el `compose.yaml`:
+
+```sh
+docker compose pull                                  # la imagen nueva
+docker compose run --rm kudawiki migrate --dry-run   # qué cambia en la base, sin tocarla
+docker compose up -d                                 # respalda la base antes de migrar y arranca
+docker compose exec kudawiki /kudawiki version       # confirmar la versión
+```
+
+Si instalaste desde un clon del repositorio (por ejemplo `/opt/kudawiki`), antes de esos pasos trae el `compose.yaml` y el `.env.example` nuevos con `git pull` y, desde la carpeta `deploy/`, compara tu `.env` con `.env.example` por si hay variables nuevas. Leer las notas de la versión en [Releases](https://github.com/athomo001/kudawiki/releases) antes de actualizar; cómo volver atrás está en [deploy/README.md](deploy/README.md#actualizar).
+
 El contenedor se llama `kudawiki` y viene endurecido: solo lectura, sin privilegios ni capacidades, la llave montada aparte y de solo lectura, con límites de memoria y de procesos.
 
 ## Versiones

@@ -70,7 +70,8 @@
   let sealed = $state<SealedRef[]>([]);
   const titles = $derived(new Map(refs.map((r) => [r.slug, r.title])));
 
-  // Migas de pan (SPEC §15): área / carpetas / página. Una carpeta que no es página va sin enlace.
+  // Migas de pan (SPEC §15): área / carpetas / página. Una carpeta que no es página también lleva
+  // enlace: el lector muestra lo que contiene.
   const crumbs = $derived.by(() => {
     if (kind !== 'p' && kind !== 'history' && kind !== 'edit') return [];
     const parts = pageSlug.split('/');
@@ -381,7 +382,7 @@
           {#each crumbs as c, i (c.slug)}
             {@const current = kind === 'p' && i === crumbs.length - 1}
             <li>
-              {#if titles.has(c.slug) && !current}<a href={`${base}/p/${c.slug}`}>{c.label}</a>
+              {#if !current}<a href={`${base}/p/${c.slug}`}>{c.label}</a>
               {:else}<span aria-current={current ? 'page' : undefined}>{c.label}</span>{/if}
             </li>
           {/each}

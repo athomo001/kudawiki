@@ -37,7 +37,7 @@ func TestPurgeAfterGrace(t *testing.T) {
 		dir := filepath.Join(storage, "ws_"+w.ID)
 		os.MkdirAll(dir, 0o700)
 		os.WriteFile(filepath.Join(dir, "archivo"), []byte("x"), 0o600)
-		if _, err := l.RequestDelete(ctx, "", w.ID, w.Slug); err != nil {
+		if _, err := l.RequestDelete(ctx, "", w.ID, w.Slug, false); err != nil {
 			t.Fatal(err)
 		}
 	}

@@ -30,6 +30,8 @@ export type Area = {
   // Ciclo de vida (§3.5): archivada es solo lectura para todos; aliases son sus slugs viejos (B17).
   archived?: boolean;
   aliases?: string[];
+  // Área para toda la empresa (§3.6).
+  everyone?: boolean;
 };
 
 // Preferencias de lectura de SPEC §15; se aplican en todas las áreas.

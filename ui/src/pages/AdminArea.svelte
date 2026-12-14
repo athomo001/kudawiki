@@ -7,13 +7,14 @@
   import SaveBar from '../components/SaveBar.svelte';
   import Members from './Members.svelte';
   import NotFound from './NotFound.svelte';
+  import { navigate } from '../lib/router.svelte';
 
   // Ficha de un área en la administración (SPEC §14.2, §15): General (nombre y descripción, que el
   // superadmin cambia sin ser miembro; la dirección y la aprobación son de otro lado) y Miembros,
   // donde además nombra admins y desancla filas del directorio.
   // status y delete_at: el ciclo de vida (§3.5), que va en su propia sección y se aplica al momento.
   type Status = 'active' | 'archived' | 'deactivated';
-  type Area = { id: string; slug: string; name: string; description: string; status: Status; delete_at?: string };
+  type Area = { id: string; slug: string; name: string; description: string; status: Status; delete_at?: string; everyone: boolean };
 
   // onchanged recarga la sesión: el nombre nuevo sale también en el selector y el menú.
   let { id, tab, selfId, onchanged }: { id: string; tab: 'general' | 'members'; selfId: string; onchanged: () => void } = $props();
@@ -29,6 +30,8 @@
   let slug = $state('');
   let status = $state<Status>('active');
   let confirmSlug = $state('');
+  // Purgar ahora: sin plazo de gracia, se borra todo en el momento (§3.5).
+  let purgeNow = $state(false);
   let lifeError = $state('');
   let lifeNotice = $state('');
 
@@ -133,6 +136,20 @@
         <button type="submit" class="secondary" disabled={slug === area.slug || !!area.delete_at}>{t('lifecycle.slug_apply')}</button>
       </form>
     </Setting>
+    <Setting title={t('lifecycle.everyone')} description={t('lifecycle.everyone_desc')}>
+      <label class="check">
+        <input
+          type="checkbox"
+          checked={area.everyone}
+          disabled={!!area.delete_at}
+          onchange={(e) => {
+            const on = e.currentTarget.checked;
+            life('PUT', '/everyone', { everyone: on }, t(on ? 'lifecycle.everyone_on' : 'lifecycle.everyone_off'));
+          }}
+        />
+        <span>{t('lifecycle.everyone_label')}</span>
+      </label>
+    </Setting>
     <Setting title={t('lifecycle.status')} description={t('lifecycle.status_desc')}>
       <fieldset class="choices" disabled={!!area.delete_at}>
         <legend class="sr-only">{t('lifecycle.status')}</legend>
@@ -163,12 +180,18 @@
       {:else}
         <form
           class="form-actions"
-          onsubmit={(e) => {
+          onsubmit={async (e) => {
             e.preventDefault();
-            life('POST', '/delete', { confirm: confirmSlug }, t('lifecycle.delete_requested'));
+            const now = purgeNow;
+            await life('POST', '/delete', { confirm: confirmSlug, purge_now: now }, t('lifecycle.delete_requested'));
+            if (now && !lifeError) navigate('/admin/areas');
           }}
         >
           <label class="field">{t('lifecycle.delete_confirm', { slug: area.slug })} <input class="mono" autocomplete="off" bind:value={confirmSlug} /></label>
+          <label class="check">
+            <input type="checkbox" bind:checked={purgeNow} />
+            <span>{t('lifecycle.purge_now')}<br /><small class="muted">{t('lifecycle.purge_now_desc')}</small></span>
+          </label>
           <button type="submit" class="danger-btn" disabled={confirmSlug !== area.slug}>{t('lifecycle.delete_apply')}</button>
         </form>
       {/if}

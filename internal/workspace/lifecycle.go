@@ -32,6 +32,7 @@ type lifecycleStore interface {
 	PurgeWorkspace(ctx context.Context, id string, now time.Time) (int, []repo.MediaFile, error)
 	RenameWorkspaceSlug(ctx context.Context, id, slug string) (string, error)
 	ForeignSealedHolders(ctx context.Context, wsID string) ([]repo.User, error)
+	SetWorkspaceEveryone(ctx context.Context, id string, on bool) error
 }
 
 type lifecycleMailer interface {
@@ -89,10 +90,30 @@ func (l *Lifecycle) SetStatus(ctx context.Context, id, status string) error {
 	return nil
 }
 
+// SetEveryone marca o desmarca el área para toda la empresa (§3.6): marcada, toda cuenta activa
+// es lectora, también las que se creen después.
+func (l *Lifecycle) SetEveryone(ctx context.Context, id string, on bool) error {
+	w, err := l.store.WorkspaceByID(ctx, id)
+	if err != nil || w.Kind != "area" {
+		return repo.ErrNotFound
+	}
+	if w.Everyone == on {
+		return nil
+	}
+	if err := l.store.SetWorkspaceEveryone(ctx, id, on); err != nil {
+		return err
+	}
+	l.audit.Record(ctx, audit.Event{Action: audit.WsUpdate, WsID: id, TargetType: "workspace", TargetID: id,
+		Meta: map[string]any{"everyone": on}})
+	return nil
+}
+
 // RequestDelete pide borrar el área: desde ya nadie la ve y se purga al terminar el plazo de
 // gracia. Hay que escribir el slug, para que no se borre la equivocada. Quienes tienen acceso a
 // uno de sus sellados sin ser del área reciben un correo: lo pierden sin haberlo visto venir.
-func (l *Lifecycle) RequestDelete(ctx context.Context, actorID, id, confirm string) (time.Time, error) {
+// Con purgeNow no hay plazo de gracia: se borra todo en el momento (pedido del dueño del
+// 2026-12-14), en la misma transacción que la purga de siempre.
+func (l *Lifecycle) RequestDelete(ctx context.Context, actorID, id, confirm string, purgeNow bool) (time.Time, error) {
 	w, err := l.store.WorkspaceByID(ctx, id)
 	if err != nil || w.Kind != "area" {
 		return time.Time{}, repo.ErrNotFound
@@ -104,12 +125,18 @@ func (l *Lifecycle) RequestDelete(ctx context.Context, actorID, id, confirm stri
 		return *w.DeleteAt, ErrDeletePending
 	}
 	at := l.now().Add(l.grace)
+	if purgeNow {
+		at = l.now()
+	}
 	if err := l.store.RequestWorkspaceDelete(ctx, id, actorID, at); err != nil {
 		return time.Time{}, err
 	}
 	l.audit.Record(ctx, audit.Event{Action: audit.WsDeleteRequest, WsID: id, TargetType: "workspace", TargetID: id,
 		Meta: map[string]any{"slug": w.Slug, "purge_at": at.UTC().Format(time.DateOnly)}})
 	l.warnSealedHolders(ctx, w, at)
+	if purgeNow {
+		return at, l.purge(ctx, w)
+	}
 	return at, nil
 }
 
@@ -184,18 +211,26 @@ func (l *Lifecycle) PurgeDue(ctx context.Context) error {
 		return err
 	}
 	for _, w := range due {
-		pages, files, err := l.store.PurgeWorkspace(ctx, w.ID, l.now())
-		if errors.Is(err, repo.ErrNotFound) {
-			continue // lo cancelaron mientras tanto
-		}
-		if err != nil {
+		if err := l.purge(ctx, w); err != nil {
 			return err
 		}
-		if err := os.RemoveAll(filepath.Join(l.storageDir, "ws_"+w.ID)); err != nil {
-			l.log.Error("area purge: files", "workspace", w.ID, "err", err)
-		}
-		l.audit.Record(ctx, audit.Event{Action: audit.WsPurge, WsID: w.ID, TargetType: "workspace", TargetID: w.ID, System: "jobs",
-			Meta: map[string]any{"slug": w.Slug, "name": w.Name, "pages": pages, "files": len(files)}})
 	}
+	return nil
+}
+
+// purge borra un área cuyo plazo terminó: la base en una transacción y después su carpeta.
+func (l *Lifecycle) purge(ctx context.Context, w repo.Workspace) error {
+	pages, files, err := l.store.PurgeWorkspace(ctx, w.ID, l.now())
+	if errors.Is(err, repo.ErrNotFound) {
+		return nil // lo cancelaron mientras tanto
+	}
+	if err != nil {
+		return err
+	}
+	if err := os.RemoveAll(filepath.Join(l.storageDir, "ws_"+w.ID)); err != nil {
+		l.log.Error("area purge: files", "workspace", w.ID, "err", err)
+	}
+	l.audit.Record(ctx, audit.Event{Action: audit.WsPurge, WsID: w.ID, TargetType: "workspace", TargetID: w.ID, System: "jobs",
+		Meta: map[string]any{"slug": w.Slug, "name": w.Name, "pages": pages, "files": len(files)}})
 	return nil
 }

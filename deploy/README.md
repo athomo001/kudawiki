@@ -179,6 +179,9 @@ imagen sale con varios nombres:
    (`/data/backups/kudawiki-pre-migrate-<fecha>.tar.zst`) y las aplica en una transacción: si una
    falla, no arranca y la base queda como estaba.
 4. Si las notas dicen que cambió el `compose.yaml`, bajarlo de la etiqueta nueva como en el paso 1.
+   Con un clon del repositorio, `git pull` en vez de bajarlo, y comparar `.env` con
+   `.env.example` por si hay variables nuevas (`diff <(cut -d= -f1 .env) <(cut -d= -f1 .env.example)`).
+5. `docker compose exec kudawiki /kudawiki version` confirma la versión que quedó corriendo.
 
 **Volver atrás:** sin migraciones, basta con poner la versión anterior en `KUDAWIKI_VERSION` y
 `docker compose up -d`. Con migraciones no hay vuelta automática: se restaura el respaldo

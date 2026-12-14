@@ -465,6 +465,21 @@ th { font-size: 0.875rem; color: var(--kw-text-muted); font-weight: 600; }
 .tree-emoji { flex: none; width: 15px; font-size: 0.8125rem; line-height: 1; text-align: center; }
 .nav-folder { color: var(--kw-sidebar-muted); }
 .tree { list-style: none; margin: 0; padding: 0; }
+/* Carpeta con flecha para abrirla o cerrarla: la flecha a la derecha, la sublista debajo de las dos */
+.tree-branch { display: grid; grid-template-columns: minmax(0, 1fr) auto; }
+.tree-branch > .tree, .tree-branch > .nav-folder { grid-column: 1 / -1; }
+.nav-folder, .tree-toggle { border: 0; background: none; font: inherit; cursor: pointer; }
+.nav-folder { width: 100%; text-align: left; }
+.tree-toggle { display: flex; align-items: center; padding: 0 0.75rem; color: var(--kw-sidebar-muted); }
+.tree-chevron { display: flex; }
+/* Lo que contiene una carpeta que no es página (§4.1) */
+.folder-title { display: flex; align-items: center; gap: 0.5rem; }
+.folder-list { list-style: none; margin: 0; padding: 0; }
+.folder-list a { display: flex; align-items: center; gap: 0.5rem; padding: 0.5rem 0; border-bottom: 1px solid var(--kw-line); }
+.sidebar .nav-folder:hover, .tree-toggle:hover { background: var(--kw-sidebar-hover); color: var(--kw-on-sidebar); }
+.tree-toggle .icon, .tree-chevron .icon { transition: transform 0.15s; }
+.tree-toggle[aria-expanded='false'] .icon, .nav-folder[aria-expanded='false'] .tree-chevron .icon { transform: rotate(-90deg); }
+@media (prefers-reduced-motion: reduce) { .tree-toggle .icon, .tree-chevron .icon { transition: none; } }
 .tree .tree .nav-item { padding-left: 2rem; }
 .tree .tree .tree .nav-item { padding-left: 3rem; }
 .tree .tree .tree .tree .nav-item { padding-left: 4rem; }

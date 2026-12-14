@@ -26,7 +26,8 @@ type store interface {
 	SaveSiteSettings(ctx context.Context, values map[string]*string, secrets map[string]repo.SealedSetting, by string) error
 	JobState(ctx context.Context, name string) (string, error)
 	SetJobState(ctx context.Context, name, valueJSON string) error
-	Wipe(ctx context.Context, keep string) (repo.WipeReport, []repo.MediaFile, error)
+	Wipe(ctx context.Context, keep string, config bool) (repo.WipeReport, []repo.MediaFile, error)
+	CreateDefaultArea(ctx context.Context, adminID string) (repo.Workspace, error)
 	EnsurePersonal(ctx context.Context, userID string) (repo.Workspace, error)
 }
 
@@ -173,14 +174,8 @@ func (s *Service) end(r *Result) {
 // Entry es un respaldo de la lista, con lo que se sabe de él.
 type Entry struct {
 	backup.Entry
-	Uploaded  bool `json:"uploaded"`  // es el último que subió al destino externo
-	Verified  bool `json:"verified"`  // es el último que se probó restaurar
-	Protected bool `json:"protected"` // no se puede borrar desde el panel (Delete)
-}
-
-// protected: el último probado y los de antes de "Borrar todo" se quedan (ErrProtected).
-func protected(kind backup.Kind, verified bool) bool {
-	return verified || kind == backup.PreReset
+	Uploaded bool `json:"uploaded"` // es el último que subió al destino externo
+	Verified bool `json:"verified"` // es el último que se probó restaurar
 }
 
 // State es lo que muestra la pantalla: la configuración, los respaldos, qué está corriendo y
@@ -221,7 +216,6 @@ func (s *Service) State(ctx context.Context) (State, error) {
 		if st.Verify != nil && st.Verify.OK && st.Verify.File == e.Name {
 			x.Verified = true
 		}
-		x.Protected = protected(e.Kind, x.Verified)
 		st.Backups = append(st.Backups, x)
 	}
 	s.mu.Lock()
@@ -316,13 +310,8 @@ func (s *Service) Delete(ctx context.Context, name string) error {
 	if err != nil {
 		return err
 	}
-	v, ok, err := jobs.LastRun(ctx, s.store, jobs.BackupVerifyJob)
-	if err != nil {
-		return err
-	}
-	if protected(e.Kind, ok && v.OK && v.File == e.Name) {
-		return ErrProtected
-	}
+	// Cualquiera se puede borrar, también el último probado y el de antes de borrar todo
+	// (decisión del dueño del 2026-12-14): sin el probado, Salud avisa hasta la próxima prueba.
 	if err := os.Remove(filepath.Join(s.dir, e.Name)); err != nil {
 		return err
 	}
@@ -347,18 +336,19 @@ const ConfirmPhrase = "BORRAR TODO"
 // solo la cuenta de quien lo pide, que tiene que ser superadmin. Antes hace un respaldo completo
 // y prueba restaurarlo; si algo de eso falla, no borra nada. La auditoría y la configuración del
 // sitio quedan (repo.Wipe). Corre aparte, como RunNow.
-func (s *Service) Reset(ctx context.Context, keep, confirm string) error {
+// Con config también vuelve la configuración del sitio a la de una instalación nueva (§13.12).
+func (s *Service) Reset(ctx context.Context, keep, confirm string, config bool) error {
 	if confirm != ConfirmPhrase {
 		return ErrConfirm
 	}
 	if !s.begin("reset") {
 		return ErrBusy
 	}
-	s.background(ctx, "reset", func(ctx context.Context) (string, error) { return s.reset(ctx, keep) })
+	s.background(ctx, "reset", func(ctx context.Context) (string, error) { return s.reset(ctx, keep, config) })
 	return nil
 }
 
-func (s *Service) reset(ctx context.Context, keep string) (string, error) {
+func (s *Service) reset(ctx context.Context, keep string, config bool) (string, error) {
 	j, _, err := s.job(ctx, backup.PreReset)
 	if err != nil {
 		return "", err
@@ -373,7 +363,7 @@ func (s *Service) reset(ctx context.Context, keep string) (string, error) {
 	if _, err := jobs.CheckBackup(ctx, path, j.Key, s.dir); err != nil {
 		return file, errors.Join(errors.New("the backup before the reset does not restore; nothing was deleted"), err)
 	}
-	rep, _, err := s.store.Wipe(ctx, keep)
+	rep, _, err := s.store.Wipe(ctx, keep, config)
 	if err != nil {
 		return file, err
 	}
@@ -392,8 +382,12 @@ func (s *Service) reset(ctx context.Context, keep string) (string, error) {
 	if _, err := s.store.EnsurePersonal(ctx, keep); err != nil {
 		errs = errors.Join(errs, err)
 	}
+	// Como una instalación nueva: el área General para toda la empresa, con quien borró de admin (§3.6).
+	if _, err := s.store.CreateDefaultArea(ctx, keep); err != nil {
+		errs = errors.Join(errs, err)
+	}
 	s.audit.Record(ctx, audit.Event{Action: audit.SiteReset, TargetType: "site", TargetID: file,
-		Meta: map[string]any{"backup": file, "areas": rep.Areas, "users": rep.Users, "pages": rep.Pages, "files": rep.Files}})
+		Meta: map[string]any{"backup": file, "areas": rep.Areas, "users": rep.Users, "pages": rep.Pages, "files": rep.Files, "config": config}})
 	s.log.Warn("installation reset", "backup", file, "areas", rep.Areas, "users", rep.Users, "pages", rep.Pages)
 	return file, errs
 }

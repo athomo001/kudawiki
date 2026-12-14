@@ -101,7 +101,9 @@ func (a api) me(w http.ResponseWriter, r *http.Request) {
 		// watermark_n2: el lector ve la marca de agua también en las páginas N2 (§4.15).
 		areas[i] = map[string]any{"slug": m.Slug, "name": m.Name, "description": m.Description, "role": m.Role,
 			"viewers_can_propose": m.ViewersCanPropose, "require_change_summary": m.RequireChangeSummary, "watermark_n2": m.WatermarkN2,
-			"archived": m.Status == "archived", "aliases": append([]string{}, aliases[m.ID]...)}
+			"archived": m.Status == "archived", "aliases": append([]string{}, aliases[m.ID]...),
+			// everyone: el área para toda la empresa (§3.6); al entrar se prefiere un área propia.
+			"everyone": m.Everyone}
 	}
 	a.json(w, http.StatusOK, map[string]any{
 		// auth_source: una cuenta del directorio no cambia aquí su nombre ni su contraseña (§8.6.3).

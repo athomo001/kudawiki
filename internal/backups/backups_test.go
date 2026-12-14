@@ -17,11 +17,11 @@ func TestOneAtATime(t *testing.T) {
 	if err := s.RunNow(context.Background()); !errors.Is(err, ErrBusy) {
 		t.Errorf("run now: %v", err)
 	}
-	if err := s.Reset(context.Background(), "u1", ConfirmPhrase); !errors.Is(err, ErrBusy) {
+	if err := s.Reset(context.Background(), "u1", ConfirmPhrase, false); !errors.Is(err, ErrBusy) {
 		t.Errorf("reset: %v", err)
 	}
 	// La frase se revisa antes: equivocarse no dice si hay algo corriendo.
-	if err := s.Reset(context.Background(), "u1", "borrar todo"); !errors.Is(err, ErrConfirm) {
+	if err := s.Reset(context.Background(), "u1", "borrar todo", false); !errors.Is(err, ErrConfirm) {
 		t.Errorf("wrong phrase: %v", err)
 	}
 	s.end(nil)

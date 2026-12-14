@@ -33,8 +33,7 @@
     has_key: boolean;
   };
   type Kind = 'daily' | 'manual' | 'pre-migrate' | 'pre-rotate' | 'pre-reset';
-  // protected: el último probado y los de antes de "Borrar todo" no se borran desde aquí (F8-B.6).
-  type Entry = { name: string; kind: Kind; created_at: string; size: number; uploaded: boolean; verified: boolean; protected: boolean };
+  type Entry = { name: string; kind: Kind; created_at: string; size: number; uploaded: boolean; verified: boolean };
   type Result = { kind: 'backup' | 'reset'; at: string; file?: string; ok: boolean; error?: string };
   type State = { settings: Settings; backups: Entry[]; running: '' | 'backup' | 'reset'; last: Result | null };
 
@@ -51,6 +50,8 @@
   let error = $state('');
   let notice = $state('');
   let confirm = $state('');
+  // También la configuración del sitio: como recién instalada (§13.12).
+  let resetConfig = $state(false);
   let resetError = $state('');
   let restoring = $state<Entry | null>(null);
   let restoreOpen = $state(false);
@@ -168,7 +169,7 @@
     error = notice = resetError = '';
     try {
       if (kind === 'backup') await api('POST', '/admin/backups');
-      else await api('POST', '/admin/reset', { confirm });
+      else await api('POST', '/admin/reset', { confirm, config: resetConfig });
       waiting = kind;
       await load();
     } catch (err) {
@@ -292,15 +293,13 @@
               {#if b.verified}<span class="pill ok">{t('backups.verified')}</span>{/if}
             </td>
             <td class="row-actions backup-actions">
-              {#if !b.protected}
-                <button
-                  type="button"
-                  class="link danger"
-                  disabled={!!running}
-                  aria-label={t('backups.delete_label', { file: b.name })}
-                  onclick={() => ((deleting = b), (deleteError = ''), (deleteOpen = true))}>{t('backups.delete')}</button
-                >
-              {/if}
+              <button
+                type="button"
+                class="link danger"
+                disabled={!!running}
+                aria-label={t('backups.delete_label', { file: b.name })}
+                onclick={() => ((deleting = b), (deleteError = ''), (deleteOpen = true))}>{t('backups.delete')}</button
+              >
               <button type="button" class="link" aria-label={t('backups.download_label', { file: b.name })} onclick={() => download(b)}
                 >{t('backups.download')}</button
               >
@@ -323,6 +322,10 @@
       }}
     >
       <label class="field">{t('backups.reset_confirm', { phrase })} <input class="mono" autocomplete="off" bind:value={confirm} /></label>
+      <label class="check">
+        <input type="checkbox" bind:checked={resetConfig} />
+        <span>{t('backups.reset_config')}<br /><small class="muted">{t('backups.reset_config_desc')}</small></span>
+      </label>
       <button type="submit" class="danger-btn" disabled={confirm !== phrase || !!running}>
         {running === 'reset' ? t('backups.running_reset') : t('backups.reset_apply')}
       </button>

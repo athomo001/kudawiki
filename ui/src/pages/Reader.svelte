@@ -20,10 +20,23 @@
   import NotFound from './NotFound.svelte';
   import { setDocumentTitle } from '../lib/site.svelte';
   import Watermark from '../components/Watermark.svelte';
+  import { buildTree, type Node } from '../components/Tree.svelte';
   import { watermarked } from '../lib/watermark.svelte';
 
   // refs: el árbol del área, para anterior/siguiente entre hermanas (§15).
   let { area, slug, refs, onmoved }: { area: Area; slug: string; refs: PageRef[]; onmoved: () => void } = $props();
+
+  // La carpeta de esta ruta, si no es página pero tiene páginas adentro que la persona ve.
+  const folder = $derived.by(() => {
+    let nodes = buildTree(refs.filter((r) => r.slug.startsWith(slug + '/')));
+    let node: Node | undefined;
+    for (const seg of slug.split('/')) {
+      node = nodes.find((n) => n.segment === seg);
+      if (!node) return undefined;
+      nodes = node.children;
+    }
+    return node;
+  });
   let confirmDelete = $state(false);
 
   let page = $state<Page | null>(null);
@@ -220,7 +233,23 @@
   }
 </script>
 
-{#if missing}
+{#if missing && folder}
+  <!-- Una carpeta que no es página (las migas y el árbol llevan aquí): lo que contiene, sacado del
+       árbol que la persona ya ve, sin preguntar nada más al servidor (§17). -->
+  <div class="view">
+    <h1 class="folder-title"><Icon name="folder" size={22} /> {folder.segment}</h1>
+    <ul class="folder-list">
+      {#each folder.children as c (c.slug)}
+        <li>
+          <a href={`${base}/p/${c.slug}`}>
+            <Icon name={c.title ? 'page' : 'folder'} size={16} />
+            {c.title ?? c.segment}
+          </a>
+        </li>
+      {/each}
+    </ul>
+  </div>
+{:else if missing}
   <div class="view"><NotFound /></div>
 {:else if page}
   <div class="reader">

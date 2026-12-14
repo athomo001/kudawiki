@@ -55,8 +55,24 @@
   import LevelBadge from './LevelBadge.svelte';
   import Icon from './Icon.svelte';
   import { t } from '../lib/i18n/index.svelte';
+  import { SvelteMap } from 'svelte/reactivity';
+  import { untrack } from 'svelte';
 
-  let { nodes, base, current, drag }: { nodes: Node[]; base: string; current?: string; drag?: TreeDrag } = $props();
+  let {
+    nodes,
+    base,
+    current,
+    drag,
+    toggled: shared,
+  }: { nodes: Node[]; base: string; current?: string; drag?: TreeDrag; toggled?: SvelteMap<string, boolean> } = $props();
+  // Uno solo para todo el árbol: lo crea el de más arriba y lo pasa a los de abajo.
+  const toggled = untrack(() => shared) ?? new SvelteMap<string, boolean>();
+
+  // Las carpetas empiezan cerradas, salvo el camino hasta la página que se lee: con muchas
+  // carpetas, abiertas todas había que bajar hasta el final para llegar a la última. Lo que la
+  // persona abre o cierra a mano manda, y se comparte con los niveles de abajo (toggled).
+  const isOpen = (n: Node) => toggled.get(n.slug) ?? (current === n.slug || !!current?.startsWith(n.slug + '/'));
+  const toggle = (n: Node) => toggled.set(n.slug, !isOpen(n));
 
   // El tipo propio evita que un texto o un enlace arrastrado desde afuera se tome por una página.
   const MIME = 'application/x-kudawiki-page';
@@ -80,7 +96,10 @@
     const from = e.dataTransfer?.getData(MIME);
     if (!drag || !from || from === n.slug || n.slug.startsWith(from + '/')) return;
     const segment = from.split('/').pop()!;
-    if (zone === 'inside') return drag.onmove(from, `${n.slug}/${segment}`);
+    if (zone === 'inside') {
+      toggled.set(n.slug, true); // abierta, para ver dónde quedó
+      return drag.onmove(from, `${n.slug}/${segment}`);
+    }
     const parent = parentOf(n.slug);
     if (parentOf(from) !== parent) return drag.onmove(from, parent ? `${parent}/${segment}` : segment);
     const order = nodes.map((x) => x.slug).filter((s) => s !== from);
@@ -124,7 +143,7 @@
 <!-- Árbol del menú lateral (SPEC §15): carpetas y páginas, la actual resaltada, insignias N2/N3. -->
 <ul class="tree">
   {#each nodes as n (n.slug)}
-    <li>
+    <li class={n.children.length ? 'tree-branch' : undefined}>
       {#if n.title}
         <a
           class={['nav-item', dropClass(n)]}
@@ -144,10 +163,18 @@
           <span class="nav-label">{n.title}</span>
           <LevelBadge level={n.level} />
         </a>
+        {#if n.children.length}
+          <button type="button" class="tree-toggle" aria-expanded={isOpen(n)} aria-label={t(isOpen(n) ? 'tree.collapse' : 'tree.expand', { name: n.title })} onclick={() => toggle(n)}>
+            <Icon name="chevron" size={14} />
+          </button>
+        {/if}
       {:else}
-        <span class={['nav-item', 'nav-folder', dropClass(n)]} {...target(n)}><Icon name="folder" size={15} /> <span class="nav-label">{n.segment}</span></span>
+        <button type="button" class={['nav-item', 'nav-folder', dropClass(n)]} aria-expanded={isOpen(n)} onclick={() => toggle(n)} {...target(n)}>
+          <Icon name="folder" size={15} /> <span class="nav-label">{n.segment}</span>
+          <span class="tree-chevron"><Icon name="chevron" size={14} /></span>
+        </button>
       {/if}
-      {#if n.children.length}<Self nodes={n.children} {base} {current} {drag} />{/if}
+      {#if n.children.length && isOpen(n)}<Self nodes={n.children} {base} {current} {drag} {toggled} />{/if}
     </li>
   {/each}
 </ul>
