@@ -93,7 +93,7 @@ func (a api) listUsers(w http.ResponseWriter, r *http.Request) {
 		areas[u.ID] = []map[string]string{} // [] y no null: la interfaz lo recorre sin preguntar
 	}
 	for _, m := range memberships {
-		areas[m.UserID] = append(areas[m.UserID], map[string]string{"name": m.Name, "role": m.Role})
+		areas[m.UserID] = append(areas[m.UserID], map[string]string{"id": m.WsID, "name": m.Name, "role": m.Role})
 	}
 	out := make([]map[string]any, len(us))
 	for i, u := range us {

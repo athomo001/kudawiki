@@ -24,7 +24,7 @@
     totp_enabled: boolean;
     passkeys: number;
     auth_source: 'local' | 'ldap'; // ldap: entra con la contraseña del directorio (§8.6)
-    areas: { name: string; role: Role }[];
+    areas: { id: string; name: string; role: Role }[];
     offboarding_at?: string;
     offboarded_at?: string;
   };
@@ -145,6 +145,31 @@
     run(async () => {
       await api('PATCH', `/admin/users/${u.id}`, { is_active: true });
       notice = t('admin.reactivated', { name: u.full_name });
+    });
+  }
+
+  // Admin de las áreas donde ya está (§3.1): el superadmin elige cuáles y le suma el rol a mano,
+  // también si el área se la da el directorio (§8.3.2). Quitarlo se hace en los miembros del área.
+  let areaAdmin = $state<User | null>(null);
+  let areaAdminOpen = $state(false);
+  let areaAdminPick = $state<string[]>([]);
+  const notAdminAreas = (u: User) => u.areas.filter((a) => a.role !== 'admin');
+
+  function openAreaAdmin(u: User) {
+    areaAdmin = u;
+    areaAdminPick = [];
+    areaAdminOpen = true;
+  }
+
+  function makeAreaAdmin(e: SubmitEvent) {
+    e.preventDefault();
+    const u = areaAdmin;
+    if (!u || !areaAdminPick.length) return;
+    run(async () => {
+      for (const id of areaAdminPick) await api('POST', `/admin/workspaces/${id}/members`, { email: u.email, role: 'admin' });
+      const names = u.areas.filter((a) => areaAdminPick.includes(a.id)).map((a) => a.name);
+      notice = t('admin.area_admin_done', { name: u.full_name, area: names.join(', ') });
+      areaAdminOpen = false;
     });
   }
 
@@ -305,6 +330,11 @@
                       >
                     </li>
                   {/if}
+                  {#if notAdminAreas(u).length}
+                    <li>
+                      <button type="button" class="menu-item" disabled={busy} onclick={() => openAreaAdmin(u)}>{t('admin.area_admin_grant')}</button>
+                    </li>
+                  {/if}
                   {#if u.id !== selfId}
                     <li>
                       <button type="button" class="menu-item" disabled={busy} onclick={() => ((promoting = u), (confirmingSuper = true))}
@@ -372,6 +402,21 @@
     <button type="submit" class="primary" disabled={busy}>
       {t(promoting?.is_global_admin ? 'admin.superadmin_revoke' : 'admin.superadmin_grant')}
     </button>
+  </form>
+</Dialog>
+
+<Dialog title={t('admin.area_admin_grant')} bind:open={areaAdminOpen}>
+  <form class="stack" onsubmit={makeAreaAdmin}>
+    <fieldset class="stack plain">
+      <legend>{t('admin.area_admin_pick', { name: areaAdmin?.full_name ?? '' })}</legend>
+      {#each areaAdmin ? notAdminAreas(areaAdmin) : [] as area (area.id)}
+        <label class="check"
+          ><input type="checkbox" value={area.id} bind:group={areaAdminPick} /> {area.name} <span class="muted">· {t(`role.${area.role}`)}</span></label
+        >
+      {/each}
+    </fieldset>
+    {#if error}<p class="error" role="alert">{error}</p>{/if}
+    <button type="submit" class="primary" disabled={busy || !areaAdminPick.length}>{t('admin.area_admin_save')}</button>
   </form>
 </Dialog>
 

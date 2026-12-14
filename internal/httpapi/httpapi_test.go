@@ -1207,3 +1207,34 @@ func TestSearch(t *testing.T) {
 		t.Errorf("viewer misses: %d", w.Code)
 	}
 }
+
+// Personas → "Hacer admin de <área>": la lista trae el ID de cada área y el superadmin sube el
+// rol con la ruta de miembros del panel (§3.1).
+func TestMakeAreaAdmin(t *testing.T) {
+	f := newFixture(t)
+	type area struct{ ID, Name, Role string }
+	areaOf := func() area {
+		var users []struct {
+			Email string `json:"email"`
+			Areas []area `json:"areas"`
+		}
+		json.Unmarshal(f.do("super", "GET", "/api/admin/users", "").Body.Bytes(), &users)
+		for _, u := range users {
+			if u.Email == "editorTI@empresa.cl" && len(u.Areas) == 1 {
+				return u.Areas[0]
+			}
+		}
+		t.Fatal("editorTI without its area")
+		return area{}
+	}
+	a := areaOf()
+	if a.ID == "" || a.Role != "editor" {
+		t.Fatalf("area = %+v", a)
+	}
+	if w := f.do("super", "POST", "/api/admin/workspaces/"+a.ID+"/members", `{"email":"editorTI@empresa.cl","role":"admin"}`); w.Code != http.StatusNoContent {
+		t.Fatalf("make admin: %d %s", w.Code, w.Body)
+	}
+	if a := areaOf(); a.Role != "admin" {
+		t.Errorf("role = %q", a.Role)
+	}
+}

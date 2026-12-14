@@ -10,14 +10,13 @@ import (
 )
 
 // §8.6.4: la conexión al directorio la configura solo el superadmin; a cualquier otra persona
-// el panel le responde el 404 uniforme. Guardar pide reautenticarse y la contraseña nunca
-// vuelve al navegador.
+// el panel le responde el 404 uniforme. La contraseña va enmascarada; solo el superadmin la ve.
 func TestLDAPAdmin(t *testing.T) {
 	f := newFixture(t)
 	for _, who := range []string{"adminTI", "editorTI", "viewerTI", "outsider", ""} {
 		for _, req := range [][3]string{
 			{"GET", "/api/admin/ldap/config", ""}, {"PUT", "/api/admin/ldap/config", `{"flavor":"generic"}`},
-			{"POST", "/api/admin/ldap/test", `{"kind":"connection"}`},
+			{"GET", "/api/admin/ldap/password", ""}, {"POST", "/api/admin/ldap/test", `{"kind":"connection"}`},
 		} {
 			want := http.StatusNotFound
 			if who == "" {
@@ -33,10 +32,6 @@ func TestLDAPAdmin(t *testing.T) {
 	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"locked":[]`) || !strings.Contains(w.Body.String(), `"defaults":{"ad":`) {
 		t.Errorf("get: %d %s", w.Code, w.Body)
 	}
-	if w := f.do("super", "PUT", "/api/admin/ldap/config", `{"flavor":"generic"}`); w.Code != http.StatusUnauthorized || !strings.Contains(w.Body.String(), "reauth_required") {
-		t.Errorf("put without reauth: %d %s", w.Code, w.Body)
-	}
-	f.reauth(t, "super")
 	if w := f.do("super", "PUT", "/api/admin/ldap/config", `{"urls":["ldap://dc01"]}`); w.Code != http.StatusUnprocessableEntity ||
 		!strings.Contains(w.Body.String(), `"field":"start_tls"`) {
 		t.Errorf("plaintext: %d %s", w.Code, w.Body)
@@ -80,10 +75,10 @@ func TestLDAPAdmin(t *testing.T) {
 	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"status":"found"`) || !strings.Contains(w.Body.String(), `"email":"ana@acme.cl"`) {
 		t.Errorf("test user: %d %s", w.Code, w.Body)
 	}
-	// Otro destino sin volver a escribir la contraseña.
-	w = f.do("super", "POST", "/api/admin/ldap/test", `{"kind":"connection","config":{"urls":["ldaps://otro.acme.cl"]}}`)
-	if w.Code != http.StatusUnprocessableEntity || !strings.Contains(w.Body.String(), `"code":"ldap_password_required","field":"bind_password"`) {
-		t.Errorf("new destination: %d %s", w.Code, w.Body)
+	// El superadmin ve la contraseña guardada, sin cache y con auditoría (§3.1).
+	w = f.do("super", "GET", "/api/admin/ldap/password", "")
+	if w.Code != http.StatusOK || w.Body.String() != `{"password":"clave-svc"}`+"\n" || w.Header().Get("Cache-Control") != "no-store" {
+		t.Errorf("reveal: %d %q %s", w.Code, w.Body, w.Header().Get("Cache-Control"))
 	}
 	// Un directorio que no responde: 502 con lo que pasó.
 	w = f.do("super", "POST", "/api/admin/ldap/test", `{"kind":"user","login":"ana","config":{"urls":["ldaps://localhost:1"],"bind_password":"clave-svc"}}`)
@@ -97,7 +92,7 @@ func mustJSON(v any) string {
 	return string(b)
 }
 
-// §8.3.1: las reglas grupo → (área, rol) son del superadmin; cambiarlas pide reautenticarse.
+// §8.3.1: las reglas grupo → (área, rol) son del superadmin.
 func TestLDAPMappings(t *testing.T) {
 	f := newFixture(t)
 	routes := [][3]string{
@@ -133,12 +128,6 @@ func TestLDAPMappings(t *testing.T) {
 		"cn": {"GG-Wiki-TI"}, "objectGUID": {"0123456789abcdef"}, "objectSid": {"\x01\x01\x00\x00\x00\x00\x00\x05\x20\x02\x00\x00"}}}, "")
 	d.Add(ldaptest.Entry{DN: "CN=Ana,DC=acme,DC=cl", Attrs: map[string][]string{"objectClass": {"user"}, "objectCategory": {"person"},
 		"sAMAccountName": {"ana"}, "userAccountControl": {"512"}, "memberOf": {"CN=GG-Wiki-TI,OU=Grupos,DC=acme,DC=cl"}}}, "")
-	for _, req := range routes[3:] {
-		if w := f.do("super", req[0], req[1], req[2]); w.Code != http.StatusUnauthorized || !strings.Contains(w.Body.String(), "reauth_required") {
-			t.Errorf("%s %s without reauth: %d %s", req[0], req[1], w.Code, w.Body)
-		}
-	}
-	f.reauth(t, "super")
 	if w := f.do("super", "PUT", "/api/admin/ldap/config", `{"urls":["`+d.URL+`"],"ca_file":`+mustJSON(d.CAFile(t))+
 		`,"bind_dn":"CN=svc,DC=acme,DC=cl","bind_password":"clave-svc","user_base_dn":"DC=acme,DC=cl","group_base_dn":"OU=Grupos,DC=acme,DC=cl"}`); w.Code != http.StatusOK {
 		t.Fatalf("save: %d %s", w.Code, w.Body)

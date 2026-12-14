@@ -338,6 +338,26 @@ func TestStartTLS(t *testing.T) {
 	}
 }
 
+// Outlook y Microsoft 365 no ofrecen AUTH PLAIN: se entra con AUTH LOGIN, también cifrado.
+func TestAuthLogin(t *testing.T) {
+	f := newFixture(t, Patch{})
+	ctx := context.Background()
+	srv, roots := startFakeSMTP(t, true)
+	srv.loginOnly = true
+	f.svc.roots = roots
+	host, port := hostPort(t, srv.addr)
+	if _, err := f.svc.Update(ctx, f.super.ID, Patch{Host: new(host), Port: new(port), Username: new("wiki"), Password: new("clave"),
+		From: new("wiki@acme.cl")}); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.svc.SendTest(ctx, f.super); err != nil {
+		t.Fatal(err)
+	}
+	if srv.authUser != "wiki" || srv.authPass != "clave" || !srv.authTLS || len(srv.messages()) != 1 {
+		t.Errorf("auth %q/%q over TLS %v, %d messages", srv.authUser, srv.authPass, srv.authTLS, len(srv.messages()))
+	}
+}
+
 // Un asunto o destinatario con saltos de línea no agrega encabezados.
 func TestHeaderInjection(t *testing.T) {
 	from := mail.Address{Name: "Wiki", Address: "wiki@acme.cl"}

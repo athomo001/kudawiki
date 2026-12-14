@@ -38,6 +38,7 @@
     keyboard: 'M3 7h18v10H3zM7 10.5h.01M11 10.5h.01M15 10.5h.01M8 14h8',
     rule: 'M4 12h16',
     lock: 'M6 11h12v9H6zM8 11V8a4 4 0 0 1 8 0v3',
+    eye: 'M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12zM12 9a3 3 0 1 1 0 6a3 3 0 0 1 0-6',
     // Campana del diseño aprobado: notificaciones en la barra y "Seguir página" en las acciones.
     bell: 'M6 8a6 6 0 1 1 12 0c0 7 3 8 3 8H3s3-1 3-8M10 20a2 2 0 0 0 4 0',
     // Menú de administración (diseño aprobado "Kudawiki — Administración"): áreas, directorio, apariencia y correo.

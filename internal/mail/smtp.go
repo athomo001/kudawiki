@@ -7,7 +7,9 @@ import (
 	"net"
 	"net/smtp"
 	"net/url"
+	"slices"
 	"strconv"
+	"strings"
 	"time"
 )
 
@@ -69,7 +71,12 @@ func (s *Service) session(conn net.Conn, c config, tlsConfig *tls.Config, to str
 		}
 	}
 	if c.Username != "" {
-		if err := cl.Auth(smtp.PlainAuth("", c.Username, c.password, c.Host)); err != nil {
+		var auth smtp.Auth = smtp.PlainAuth("", c.Username, c.password, c.Host)
+		if _, mechs := cl.Extension("AUTH"); !slices.Contains(strings.Fields(strings.ToUpper(mechs)), "PLAIN") &&
+			slices.Contains(strings.Fields(strings.ToUpper(mechs)), "LOGIN") {
+			auth = loginAuth{c.Username, c.password, c.Host}
+		}
+		if err := cl.Auth(auth); err != nil {
 			return err
 		}
 	}
@@ -90,4 +97,32 @@ func (s *Service) session(conn net.Conn, c config, tlsConfig *tls.Config, to str
 		return err
 	}
 	return cl.Quit()
+}
+
+// loginAuth es AUTH LOGIN, para servidores que no ofrecen PLAIN, como Outlook y Microsoft 365
+// (contestan "504 5.7.4 Unrecognized authentication type"). Como smtp.PlainAuth, no manda la
+// contraseña sin cifrado salvo a esta misma máquina.
+type loginAuth struct{ user, pass, host string }
+
+func (a loginAuth) Start(srv *smtp.ServerInfo) (string, []byte, error) {
+	if !srv.TLS && srv.Name != "localhost" && srv.Name != "127.0.0.1" && srv.Name != "::1" {
+		return "", nil, errors.New("unencrypted connection")
+	}
+	if srv.Name != a.host {
+		return "", nil, errors.New("wrong host name")
+	}
+	return "LOGIN", nil, nil
+}
+
+func (a loginAuth) Next(challenge []byte, more bool) ([]byte, error) {
+	if !more {
+		return nil, nil
+	}
+	switch strings.ToLower(strings.TrimSpace(string(challenge))) {
+	case "username:":
+		return []byte(a.user), nil
+	case "password:":
+		return []byte(a.pass), nil
+	}
+	return nil, errors.New("unexpected AUTH LOGIN challenge: " + string(challenge))
 }

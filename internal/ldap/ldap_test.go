@@ -196,35 +196,23 @@ func TestFixedFromFile(t *testing.T) {
 	}
 }
 
-// Cambiar adónde se conecta exige volver a escribir la contraseña: la guardada no viaja a un
-// servidor nuevo, ni al probar ni al guardar.
-func TestPasswordStaysWithDestination(t *testing.T) {
+// La contraseña guardada sigue sirviendo al cambiar otros campos, también los servidores, y el
+// superadmin la puede ver (§3.1, decidido 2026-12-14).
+func TestStoredPassword(t *testing.T) {
 	d := directory(t, ldaptest.Options{LDAPS: true})
 	f := newFixture(t, Patch{})
 	ctx := context.Background()
+	if pw, err := f.svc.BindPassword(ctx); err != nil || pw != "" {
+		t.Errorf("before saving = %q, %v", pw, err)
+	}
 	if _, _, err := f.svc.Update(ctx, "super", form(d, d.CAFile(t)), false); err != nil {
 		t.Fatal(err)
 	}
-	evil := ldaptest.New(t, ldaptest.Options{LDAPS: true})
-	for _, p := range []Patch{
-		{URLs: &[]string{evil.URL}},
-		{BindDN: new("CN=otro,DC=empresa,DC=local")},
-		{InsecureSkipVerify: new(true)},
-		{URLs: &[]string{evil.URL}, BindPassword: new(Mask)},
-	} {
-		if _, err := f.svc.TestConnection(ctx, p); !errors.Is(err, ErrPasswordRequired) {
-			t.Errorf("test %+v = %v", p, err)
-		}
-		if _, _, err := f.svc.Update(ctx, "super", p, false); !errors.Is(err, ErrPasswordRequired) {
-			t.Errorf("update %+v = %v", p, err)
-		}
+	if _, _, err := f.svc.Update(ctx, "super", Patch{URLs: &[]string{d.URL, d.URL}, BindPassword: new(Mask)}, false); err != nil {
+		t.Errorf("new servers without retyping = %v", err)
 	}
-	if evil.Binds() != 0 {
-		t.Errorf("the stored password reached another server (%d binds)", evil.Binds())
-	}
-	// Lo que no cambia el destino no la pide.
-	if _, err := f.svc.TestConnection(ctx, Patch{UserFilter: new("(objectClass=user)")}); err != nil {
-		t.Error(err)
+	if pw, err := f.svc.BindPassword(ctx); err != nil || pw != svcPass {
+		t.Errorf("reveal = %q, %v", pw, err)
 	}
 }
 

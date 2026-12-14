@@ -12,19 +12,20 @@ import (
 // UserArea es un área de una persona con su rol, para la columna Áreas de Personas.
 type UserArea struct {
 	UserID string
+	WsID   string
 	Name   string
 	Role   string
 }
 
 func (r *Repo) UserAreas(ctx context.Context) ([]UserArea, error) {
-	rows, err := r.db.Read.QueryContext(ctx, `SELECT m.user_id, w.name, m.role FROM workspace_members m
+	rows, err := r.db.Read.QueryContext(ctx, `SELECT m.user_id, m.workspace_id, w.name, m.role FROM workspace_members m
 		JOIN workspaces w ON w.id = m.workspace_id WHERE w.kind = 'area' ORDER BY w.name`)
 	if err != nil {
 		return nil, err
 	}
 	return collect(rows, func(s scanner) (UserArea, error) {
 		var a UserArea
-		return a, s.Scan(&a.UserID, &a.Name, &a.Role)
+		return a, s.Scan(&a.UserID, &a.WsID, &a.Name, &a.Role)
 	})
 }
 

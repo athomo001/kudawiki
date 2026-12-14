@@ -23,6 +23,8 @@ type fakeSMTP struct {
 	addr     string
 	tls      *tls.Config // nil: no ofrece STARTTLS
 	rejectTo string      // un RCPT a esta dirección responde 550
+	// loginOnly: como Outlook, solo ofrece AUTH LOGIN y a PLAIN responde 504.
+	loginOnly bool
 
 	mu       sync.Mutex
 	got      []received
@@ -84,7 +86,11 @@ func (f *fakeSMTP) serve(conn net.Conn) {
 			} else {
 				say("250-fake")
 			}
-			say("250 AUTH PLAIN")
+			if f.loginOnly {
+				say("250 AUTH LOGIN XOAUTH2")
+			} else {
+				say("250 AUTH PLAIN")
+			}
 		case "STARTTLS":
 			say("220 go ahead")
 			tc := tls.Server(conn, f.tls)
@@ -94,6 +100,24 @@ func (f *fakeSMTP) serve(conn net.Conn) {
 			conn, secure = tc, true
 			r, w = bufio.NewReader(tc), tc
 		case "AUTH":
+			if f.loginOnly {
+				if !strings.EqualFold(strings.Fields(line)[1], "LOGIN") {
+					say("504 5.7.4 Unrecognized authentication type")
+					continue
+				}
+				read := func(prompt string) string {
+					say("334 " + base64.StdEncoding.EncodeToString([]byte(prompt)))
+					l, _ := r.ReadString('\n')
+					v, _ := base64.StdEncoding.DecodeString(strings.TrimSpace(l))
+					return string(v)
+				}
+				user, pass := read("Username:"), read("Password:")
+				f.mu.Lock()
+				f.authUser, f.authPass, f.authTLS = user, pass, secure
+				f.mu.Unlock()
+				say("235 ok")
+				continue
+			}
 			parts := strings.Fields(line)
 			raw, _ := base64.StdEncoding.DecodeString(parts[len(parts)-1])
 			cred := strings.Split(string(raw), "\x00")

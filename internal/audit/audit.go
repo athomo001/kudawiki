@@ -133,6 +133,8 @@ var (
 	// Directorio LDAP / AD (§8.6). La configuración guarda qué claves cambiaron, nunca sus valores.
 	LDAPConfigUpdate = Action{"ldap.config_update"}
 	LDAPTest         = Action{"ldap.test"}
+	// El superadmin vio la contraseña de la cuenta de servicio (§3.1).
+	LDAPPasswordReveal = Action{"ldap.password_reveal"}
 	// Reglas grupo → (área, rol) del directorio (§8.3.6).
 	LDAPMappingCreate = Action{"ldap.mapping_create"}
 	LDAPMappingUpdate = Action{"ldap.mapping_update"}
@@ -224,7 +226,7 @@ var All = []Action{
 	QuizCreate, QuizUpdate, QuizPublish, QuizArchive, QuizDelete, QuizAttemptStart, QuizAttemptSubmit, QuizAttemptTimeout,
 	QuizExtraAttemptsGrant, QuizResultsExport,
 	CLIUnlock, CLISetPassword, CLICreateSuperadmin, CLIRevokeSessions,
-	SiteBrandingUpdate, SiteAssetUpload, SiteAssetDelete, SiteSMTPUpdate, SitePasswordPolicyUpdate, SMTPTestSend, LDAPConfigUpdate, LDAPTest,
+	SiteBrandingUpdate, SiteAssetUpload, SiteAssetDelete, SiteSMTPUpdate, SitePasswordPolicyUpdate, SMTPTestSend, LDAPConfigUpdate, LDAPTest, LDAPPasswordReveal,
 	LDAPMappingCreate, LDAPMappingUpdate, LDAPMappingDelete,
 	LDAPAccountLink, LDAPMembershipDetach, LDAPSyncStart, LDAPSyncDone, LDAPSyncAborted, UserDeactivatedByLDAP,
 	AuthPasswordResetRequest, AuthPasswordResetComplete,

@@ -28,13 +28,11 @@ import (
 )
 
 var (
-	ErrInvalid    = errors.New("invalid_ldap")
-	ErrIncomplete = errors.New("ldap_incomplete") // falta algo sin lo que no se puede conectar
-	ErrLocked     = errors.New("ldap_locked")     // la clave está en el archivo de configuración
-	// ErrPasswordRequired: se cambió adónde se conecta sin volver a escribir la contraseña.
-	ErrPasswordRequired = errors.New("ldap_password_required")
-	ErrTestFailed       = errors.New("ldap_test_failed")
-	ErrUnavailable      = errors.New("ldap_unavailable")
+	ErrInvalid     = errors.New("invalid_ldap")
+	ErrIncomplete  = errors.New("ldap_incomplete") // falta algo sin lo que no se puede conectar
+	ErrLocked      = errors.New("ldap_locked")     // la clave está en el archivo de configuración
+	ErrTestFailed  = errors.New("ldap_test_failed")
+	ErrUnavailable = errors.New("ldap_unavailable")
 )
 
 // FieldError dice qué campo del formulario está mal, para marcarlo en el panel.
@@ -516,6 +514,17 @@ func (s *Service) settings(ctx context.Context, overlay map[string]*string, open
 	return c, nil
 }
 
+// BindPassword es la contraseña guardada de la cuenta de servicio, para que el superadmin la vea
+// (§3.1, decidido 2026-12-14): queda en la auditoría cada vez. Vacía si no hay.
+func (s *Service) BindPassword(ctx context.Context) (string, error) {
+	c, err := s.settings(ctx, nil, true)
+	if err != nil {
+		return "", err
+	}
+	s.audit.Record(ctx, audit.Event{Action: audit.LDAPPasswordReveal, TargetType: "site"})
+	return c.password, nil
+}
+
 // Settings es la configuración para el panel, con la contraseña enmascarada.
 func (s *Service) Settings(ctx context.Context) (Settings, error) {
 	c, err := s.settings(ctx, nil, false)
@@ -543,10 +552,6 @@ func (s *Service) candidate(ctx context.Context, p Patch) (candidate, error) {
 	if pwChanged && s.fixedPassword != nil {
 		return candidate{}, fieldErr(passwordKey, ErrLocked)
 	}
-	before, err := s.settings(ctx, nil, true)
-	if err != nil {
-		return candidate{}, err
-	}
 	c, err := s.settings(ctx, values, true)
 	if err != nil {
 		return candidate{}, err
@@ -558,21 +563,10 @@ func (s *Service) candidate(ctx context.Context, p Patch) (candidate, error) {
 			c.BindPassword = Mask
 		}
 	}
-	// La contraseña guardada no viaja a otro destino: quien cambia adónde se conecta tiene que
-	// volver a escribirla. Si no, con una sesión de superadmin robada bastaría apuntar las URLs a
-	// un servidor propio y probar la conexión para llevarse la contraseña de la cuenta de servicio.
-	if !pwChanged && before.password != "" && !sameDestination(before.Settings, c.Settings) {
-		return candidate{}, fieldErr(passwordKey, ErrPasswordRequired)
-	}
 	if err := c.check(); err != nil {
 		return candidate{}, err
 	}
 	return candidate{config: c, values: values, pwChanged: pwChanged}, nil
-}
-
-func sameDestination(a, b Settings) bool {
-	return slices.Equal(a.URLs, b.URLs) && a.BindDN == b.BindDN && a.StartTLS == b.StartTLS &&
-		a.InsecureSkipVerify == b.InsecureSkipVerify && a.CAFile == b.CAFile
 }
 
 // check revisa lo que depende de más de un campo. Se exige cifrado (§8.3.4): un ldap:// sin

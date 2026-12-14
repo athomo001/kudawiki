@@ -2,6 +2,7 @@
   import { api, codeOf, ApiError } from '../lib/api';
   import { t, has, errorText, type Key } from '../lib/i18n/index.svelte';
   import Dialog from '../components/Dialog.svelte';
+  import Icon from '../components/Icon.svelte';
   import LdapRules from '../components/LdapRules.svelte';
   import LdapSync from '../components/LdapSync.svelte';
   import PageHead from '../components/PageHead.svelte';
@@ -111,6 +112,12 @@
   let userDetail = $state('');
   let lookingUp = $state(false);
 
+  // Ver la contraseña guardada (§3.1): revealed es lo que trajo el servidor; mientras no se
+  // edite se sigue mandando la máscara, para no volver a guardarla ni marcar un cambio.
+  const MASK = '••••••';
+  let showPassword = $state(false);
+  let revealed = $state('');
+
   const locked = (key: string) => form?.locked.includes(key) ?? false;
   const defaults = $derived(form ? form.defaults[form.flavor] : null);
   const lines = (s: string) => s.split(/[\n,]/).map((v) => v.trim()).filter(Boolean);
@@ -121,6 +128,7 @@
     if (!form) return {};
     const out: Record<string, unknown> = {};
     for (const k of scalars) if (!locked(k)) out[k] = form[k];
+    if (revealed && form.bind_password === revealed) out.bind_password = MASK;
     if (!locked('urls')) out.urls = lines(urlsText);
     if (!locked('login_attrs')) out.login_attrs = lines(loginAttrsText);
     out.attrs = Object.fromEntries(attrKeys.filter((k) => !locked(`attrs.${k}`)).map((k) => [k, form!.attrs[k]]));
@@ -134,6 +142,8 @@
   function show(s: Settings) {
     loaded = JSON.stringify(s);
     form = s;
+    showPassword = false;
+    revealed = '';
     urlsText = s.urls.join('\n');
     loginAttrsText = s.login_attrs.join(', ');
     ratioPct = Math.round(s.sync_max_removal_ratio * 100);
@@ -143,6 +153,20 @@
   api<Settings>('GET', '/admin/ldap/config')
     .then(show)
     .catch((e) => (error = errorText(codeOf(e))));
+
+  async function togglePassword() {
+    if (!form) return;
+    if (!showPassword && form.bind_password === MASK) {
+      try {
+        revealed = (await api<{ password: string }>('GET', '/admin/ldap/password')).password;
+        form.bind_password = revealed;
+      } catch (err) {
+        fail(err);
+        return;
+      }
+    }
+    showPassword = !showPassword;
+  }
 
   function discard() {
     show(JSON.parse(loaded));
@@ -387,14 +411,25 @@
           <label class="field">
             {t('ldap.bind_password')}
             <!-- new-password: que el navegador no ofrezca la contraseña de la wiki para este campo. -->
-            <input
-              type="password"
-              maxlength="1024"
-              autocomplete="new-password"
-              disabled={locked('bind_password')}
-              aria-invalid={errorField === 'bind_password'}
-              bind:value={form.bind_password}
-            />
+            <span class="secret-input">
+              <input
+                type={showPassword ? 'text' : 'password'}
+                maxlength="1024"
+                autocomplete="new-password"
+                disabled={locked('bind_password')}
+                aria-invalid={errorField === 'bind_password'}
+                bind:value={form.bind_password}
+              />
+              <button
+                type="button"
+                class="icon-btn"
+                aria-pressed={showPassword}
+                aria-label={t(showPassword ? 'ldap.bind_password_hide' : 'ldap.bind_password_show')}
+                title={t(showPassword ? 'ldap.bind_password_hide' : 'ldap.bind_password_show')}
+                disabled={form.bind_password === ''}
+                onclick={togglePassword}><Icon name="eye" size={18} /></button
+              >
+            </span>
             {@render hint('bind_password', t('ldap.bind_password_hint'))}
             {@render invalid('bind_password')}
           </label>

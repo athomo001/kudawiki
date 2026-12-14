@@ -464,7 +464,7 @@ func TestEveryRouteIsInTheMatrix(t *testing.T) {
 		"POST /api/sealed/{id}/files", "GET /api/sealed/{id}/files/{file_id}",
 		"POST /api/admin/users/{id}/link-ldap", "POST /api/admin/workspaces/{id}/members/{user_id}/detach",
 		"GET /api/admin/ldap/status", "POST /api/admin/ldap/sync", "POST /api/admin/ldap/sync/preview", "PUT /api/admin/ldap/debug",
-		"GET /api/admin/ldap/config", "PUT /api/admin/ldap/config", "POST /api/admin/ldap/test",
+		"GET /api/admin/ldap/config", "GET /api/admin/ldap/password", "PUT /api/admin/ldap/config", "POST /api/admin/ldap/test",
 		"GET /api/admin/ldap/groups", "GET /api/admin/ldap/mappings", "POST /api/admin/ldap/mappings/preview",
 		"POST /api/admin/ldap/mappings", "PATCH /api/admin/ldap/mappings/{id}", "DELETE /api/admin/ldap/mappings/{id}",
 		"GET /api/admin/users/{id}/offboarding", "POST /api/admin/users/{id}/offboarding",

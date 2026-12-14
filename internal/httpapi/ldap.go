@@ -10,22 +10,23 @@ import (
 )
 
 // Directorio LDAP / AD (SPEC §8.6.4, §8.6.5): la conexión y su diagnóstico, solo del superadmin.
-// La contraseña de la cuenta de servicio nunca sale: se devuelve enmascarada.
+// La contraseña de la cuenta de servicio va enmascarada; solo /ldap/password la muestra (§3.1).
 
-// ldapAdminRoutes cuelgan de /api/admin. Guardar la conexión y cambiar las reglas de mapeo pide
-// reautenticarse: deciden quién entra a la wiki y con qué rol en cada área (§8.3, §8.6.3).
+// ldapAdminRoutes cuelgan de /api/admin. Guardar la conexión y las reglas de mapeo no piden
+// reautenticarse (2026-12-14, pedido del dueño): basta la sesión de superadmin.
 func (a api) ldapAdminRoutes(r chi.Router) {
 	r.Get("/ldap/config", a.getLDAP)
-	r.With(a.requireReauth).Put("/ldap/config", a.putLDAP)
+	r.Get("/ldap/password", a.ldapPassword)
+	r.Put("/ldap/config", a.putLDAP)
 	// Vincular una cuenta local con el directorio le quita la contraseña local (§8.6.3).
 	r.With(a.requireReauth).Post("/users/{id}/link-ldap", a.linkLDAP)
 	r.Post("/ldap/test", a.testLDAP)
 	r.Get("/ldap/groups", a.ldapGroups)
 	r.Get("/ldap/mappings", a.ldapMappings)
 	r.Post("/ldap/mappings/preview", a.previewLDAPMapping)
-	r.With(a.requireReauth).Post("/ldap/mappings", a.createLDAPMapping)
-	r.With(a.requireReauth).Patch("/ldap/mappings/{id}", a.updateLDAPMapping)
-	r.With(a.requireReauth).Delete("/ldap/mappings/{id}", a.deleteLDAPMapping)
+	r.Post("/ldap/mappings", a.createLDAPMapping)
+	r.Patch("/ldap/mappings/{id}", a.updateLDAPMapping)
+	r.Delete("/ldap/mappings/{id}", a.deleteLDAPMapping)
 	// La sincronización (§8.3.3): ver qué haría no cambia nada; aplicarla puede dar de baja a
 	// personas, y forzarla pasa por encima de las salvaguardas (§8.3.4).
 	r.Get("/ldap/status", a.ldapStatus)
@@ -91,6 +92,17 @@ func (a api) getLDAP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	a.json(w, http.StatusOK, ldapSettings{s, ldap.Flavors})
+}
+
+// ldapPassword muestra la contraseña guardada de la cuenta de servicio, sin cache (§3.1).
+func (a api) ldapPassword(w http.ResponseWriter, r *http.Request) {
+	pw, err := a.LDAP.BindPassword(r.Context())
+	if err != nil {
+		a.fail(w, r, err)
+		return
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	a.json(w, http.StatusOK, map[string]string{"password": pw})
 }
 
 func (a api) putLDAP(w http.ResponseWriter, r *http.Request) {

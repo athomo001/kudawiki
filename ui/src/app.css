@@ -425,6 +425,9 @@ th { font-size: 0.875rem; color: var(--kw-text-muted); font-weight: 600; }
 .icon circle { fill: currentColor; stroke: none; }
 .icon-btn { display: grid; place-items: center; width: 2.25rem; height: 2.25rem; border: 0; border-radius: 6px; background: transparent; color: var(--kw-text-soft); }
 .icon-btn:hover { background: var(--kw-hover); }
+.secret-input { display: flex; gap: 0.25rem; align-items: center; }
+.secret-input input { flex: 1; }
+.icon-btn[aria-pressed='true'] { color: var(--kw-text); background: var(--kw-hover); }
 
 /* ===== Diálogos ===== */
 .modal {
@@ -1016,6 +1019,8 @@ mark { background: var(--kw-mark-bg); color: inherit; }
 /* Administración → Apariencia */
 .appearance fieldset { margin: 0; padding: 0; border: 0; }
 .check { display: flex; align-items: center; gap: 0.5rem; font-size: 0.875rem; }
+fieldset.plain { margin: 0; padding: 0; border: 0; }
+fieldset.plain legend { padding: 0; margin-bottom: 0.25rem; }
 .color-field { display: flex; align-items: center; gap: 0.5rem; }
 .color-field input[type='color'] { width: 2.75rem; padding: 0.125rem; cursor: pointer; }
 .color-field input[type='text'] { width: 7rem; font-family: var(--kw-font-mono); }
