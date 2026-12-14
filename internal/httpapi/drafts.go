@@ -123,9 +123,12 @@ func (a api) presence(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusOK)
 	beat := time.NewTicker(presenceBeat)
 	defer beat.Stop()
+	// El WriteTimeout del servidor (60 s) cortaría la conexión: el plazo se corre justo antes de
+	// cada escritura, no antes de esperar. Corrido antes, la espera y stillEditing lo gastaban y
+	// el cierre que net/http escribe al volver rompía la conexión en vez de terminarla.
+	refresh := func() { _ = rc.SetWriteDeadline(time.Now().Add(2 * presenceBeat)) }
+	defer refresh()
 	for {
-		// El WriteTimeout del servidor (60 s) cortaría la conexión: cada vuelta corre el plazo.
-		_ = rc.SetWriteDeadline(time.Now().Add(2 * presenceBeat))
 		select {
 		case <-r.Context().Done():
 			return
@@ -133,11 +136,13 @@ func (a api) presence(w http.ResponseWriter, r *http.Request) {
 			return
 		case list := <-updates:
 			data, _ := json.Marshal(map[string]any{"editors": list})
+			refresh()
 			fmt.Fprintf(w, "data: %s\n\n", data)
 		case <-beat.C:
 			if !a.stillEditing(r, p.ID) {
 				return
 			}
+			refresh()
 			fmt.Fprint(w, ": beat\n\n")
 		}
 		if err := rc.Flush(); err != nil {
