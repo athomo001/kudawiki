@@ -16,6 +16,8 @@ CLAUDE.md
 .DS_Store
 Thumbs.db
 .env
+# Certificado y llave del TLS propio en Docker (deploy/compose.yaml).
+deploy/tls/
 
 # Generados
 ui/node_modules/

@@ -28,8 +28,15 @@ services:
     <<: *kudawiki
     container_name: kudawiki
     restart: unless-stopped
-    # Solo en la máquina: afuera se llega por el proxy inverso con TLS (SPEC §21.2.1).
-    ports: ["127.0.0.1:8080:8080"]
+    # Por defecto solo en la máquina: afuera se llega por el proxy inverso con TLS (SPEC §21.2.1).
+    # Con el TLS de la propia wiki (KUDAWIKI_TLS_* en .env), KUDAWIKI_BIND=0.0.0.0 la abre a la red.
+    # KUDAWIKI_PORT es el puerto del servidor; adentro del contenedor sigue siendo 8080, con o sin TLS.
+    ports: ["${KUDAWIKI_BIND:-127.0.0.1}:${KUDAWIKI_PORT:-8080}:8080"]
+    # Todo .env entra al contenedor: cualquier KUDAWIKI_* de la configuración se fija ahí sin
+    # tocar este archivo. Las que la wiki no conoce (VERSION, PORT) las ignora.
+    env_file:
+      - path: .env
+        required: false
     environment:
       KUDAWIKI_BASE_URL: ${KUDAWIKI_BASE_URL:-http://localhost:8080}
       # Detrás de un proxy inverso que termina TLS (SPEC §21.2.1).
@@ -37,6 +44,8 @@ services:
     volumes:
       - data:/data
       - keys:/keys:ro          # la MASTER_KEY: aparte de /data y de los backups
+      # Certificado y llave del TLS propio. Sin TLS queda una carpeta vacía que no se usa.
+      - ${KUDAWIKI_TLS_DIR:-./tls}:/tls:ro
     mem_limit: 512m
     # Los 10 s de Docker cortan un respaldo a medias; 60 s, como la unidad systemd.
     stop_grace_period: 60s

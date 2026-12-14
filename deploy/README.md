@@ -28,10 +28,14 @@ chmod 600 .env
 | `KUDAWIKI_VERSION` | `1` toma la última 1.x en cada `pull`; `1.0.0` deja la versión fija hasta que se cambie aquí ([versiones](#versiones)). |
 | `KUDAWIKI_BASE_URL` | La dirección con que se entra, con `https://` (`https://wiki.empresa.cl`). Fuera de `localhost`, con `http://` la wiki no arranca. |
 | `KUDAWIKI_TRUST_PROXY` | `true` con un proxy inverso delante (paso 5). |
+| `KUDAWIKI_PORT` | Puerto del servidor, `8080` si se omite. Cambiarlo si otro contenedor ya lo usa; dentro del contenedor sigue siendo 8080. |
+| `KUDAWIKI_BIND`, `KUDAWIKI_TLS_*` | Solo para el TLS en la propia wiki, sin proxy (paso 5). |
 | `KUDAWIKI_INIT_EMAIL`, `KUDAWIKI_INIT_NAME` | El primer superadmin. La contraseña no va aquí: se pide por consola. |
 
 Lo demás (correo, directorio LDAP o Active Directory, respaldos fuera del servidor, marca de la
-empresa) se configura después desde *Administración*.
+empresa) se configura después desde *Administración*. Todo lo que está en `.env` llega al
+contenedor, así que cualquier variable `KUDAWIKI_*` de la configuración se fija ahí sin tocar
+`compose.yaml`.
 
 ## 3. Bajar la imagen y verificar su firma
 
@@ -81,7 +85,7 @@ Después: entrar con el superadmin, activar el segundo factor en *Mi perfil* y c
 
 ## 5. Publicarla con TLS
 
-El contenedor escucha solo en `127.0.0.1:8080` del servidor: desde la red se llega por un proxy
+El contenedor escucha solo en `127.0.0.1:8080` del servidor (o el `KUDAWIKI_PORT` de `.env`): desde la red se llega por un proxy
 inverso en la misma máquina, que termina el TLS. Con [Caddy](https://caddyserver.com), que obtiene
 el certificado solo:
 
@@ -95,6 +99,21 @@ En `.env`, `KUDAWIKI_BASE_URL=https://wiki.empresa.cl` y `KUDAWIKI_TRUST_PROXY=t
 `docker compose up -d`. Con nginx o Traefik vale lo mismo: el proxy tiene que mandar
 `X-Forwarded-For` y `X-Forwarded-Proto`. Sin proxy delante, `KUDAWIKI_TRUST_PROXY` va en `false`;
 si no, cualquiera podría inventar su IP.
+
+**Sin proxy, con el TLS de la propia wiki.** Se ponen `cert.pem` (con la cadena) y `key.pem` en
+`deploy/tls/`, la llave legible para el usuario del contenedor
+(`sudo chown 65532 tls/key.pem && sudo chmod 600 tls/key.pem`), y en `.env`:
+
+```sh
+KUDAWIKI_BASE_URL=https://wiki.empresa.cl:8444
+KUDAWIKI_BIND=0.0.0.0
+KUDAWIKI_PORT=8444
+KUDAWIKI_TLS_CERT_FILE=/tls/cert.pem
+KUDAWIKI_TLS_KEY_FILE=/tls/key.pem
+```
+
+`docker compose up -d` y queda en `https://wiki.empresa.cl:8444`. Para otra carpeta,
+`KUDAWIKI_TLS_DIR`. Al renovar el certificado, `docker compose restart kudawiki`.
 
 ## Qué trae `compose.yaml`
 

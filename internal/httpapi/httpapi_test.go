@@ -6,6 +6,7 @@ import (
 	"crypto/hmac"
 	"crypto/sha1"
 	"encoding/base32"
+	"encoding/base64"
 	"encoding/binary"
 	"encoding/json"
 	"fmt"
@@ -51,6 +52,7 @@ import (
 	"github.com/athomo001/kudawiki/internal/wiki"
 	"github.com/athomo001/kudawiki/internal/workspace"
 	"github.com/oklog/ulid/v2"
+	"golang.org/x/crypto/argon2"
 )
 
 const (
@@ -140,7 +142,13 @@ func newFixture(t *testing.T, limit ...middleware.Limit) fixture {
 		UI:      fstest.MapFS{"index.html": {Data: []byte("<!doctype html><head><!-- kw:brand --><title>Kudawiki</title><!-- /kw:brand --></head>app")}},
 		BaseURL: base, TrashRetention: 30 * 24 * time.Hour, RateLimit: append(limit, unlimited)[0], Log: slog.New(slog.NewTextHandler(testLog{t}, &slog.HandlerOptions{Level: slog.LevelError}))})
 
-	hash, _ := auth.HashPassword(context.Background(), password)
+	// Hash con costo mínimo: VerifyPassword lee los parámetros del hash, y los de §8.1 (64 MiB, t=3)
+	// en cada login del fixture llevaron el paquete sobre los 10 min de go test con -race.
+	// El costo real lo prueba internal/auth.
+	salt := []byte("fixture-salt-16b")
+	enc := base64.RawStdEncoding
+	hash := fmt.Sprintf("$argon2id$v=%d$m=8,t=1,p=1$%s$%s", argon2.Version, enc.EncodeToString(salt),
+		enc.EncodeToString(argon2.IDKey([]byte(password), salt, 1, 8, 1, 32)))
 	users := map[string]string{}
 	for _, name := range []string{"super", "adminTI", "editorTI", "viewerTI", "adminFin", "outsider"} {
 		id := ulid.Make().String()
