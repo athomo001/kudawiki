@@ -157,6 +157,21 @@ func (r *Repo) LinkLDAPUser(ctx context.Context, id, guid, dn, email, fullName s
 	return closed, tx.Commit()
 }
 
+// AttachLDAPIdentity le da a una cuenta local la identidad del directorio sin quitarle la
+// contraseña ni el correo: el superadmin entra con las dos (§8.6.3). Sigue siendo local, así que
+// la sincronización no la da de baja. Una identidad de otra cuenta es ErrConflict.
+func (r *Repo) AttachLDAPIdentity(ctx context.Context, id, guid, dn string) error {
+	res, err := r.db.Write.ExecContext(ctx,
+		`UPDATE users SET ldap_guid = ?, ldap_dn = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ? AND auth_source = 'local'`, guid, dn, id)
+	if err != nil {
+		return conflict(err)
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
+
 // LDAPUsers son todas las cuentas del directorio, también las desactivadas: la sincronización
 // compara con ellas lo que encuentra en el directorio (§8.3.3).
 func (r *Repo) LDAPUsers(ctx context.Context) ([]User, error) {

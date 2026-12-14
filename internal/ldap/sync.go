@@ -256,8 +256,10 @@ func (s *Service) plan(ctx context.Context, conn *goldap.Conn, c config, mapping
 		if !c.PrecreateUsers {
 			continue
 		}
-		if _, err := s.store.UserByEmail(ctx, sp.Email); err == nil {
-			r.Conflicts = append(r.Conflicts, sp.Email)
+		if u, err := s.store.UserByEmail(ctx, sp.Email); err == nil {
+			if u.LDAPGUID != guid { // un superadmin que también entra por el directorio no es un choque
+				r.Conflicts = append(r.Conflicts, sp.Email)
+			}
 			continue
 		} else if !errors.Is(err, repo.ErrNotFound) {
 			return nil, err

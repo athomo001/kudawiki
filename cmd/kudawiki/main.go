@@ -335,6 +335,12 @@ func runServe(ctx context.Context, cfg config.Config, insecureHTTP bool) error {
 		return err
 	}
 	store := repo.New(db)
+	// Una instalación de antes del área General la recibe al actualizar, una sola vez (§3.6).
+	if created, err := store.EnsureDefaultArea(ctx); err != nil {
+		return err
+	} else if created {
+		logger.Info("created the General area for the whole company")
+	}
 	masterKey, err := masterkey.Load(ctx, store, cfg.MasterKeyFile)
 	if err != nil {
 		return err

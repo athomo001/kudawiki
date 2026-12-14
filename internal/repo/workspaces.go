@@ -116,6 +116,34 @@ func (r *Repo) CreateDefaultArea(ctx context.Context, adminID string) (Workspace
 	return w, tx.Commit()
 }
 
+// EnsureDefaultArea crea General en una instalación que ya existía antes del área para toda la
+// empresa (§3.6), una sola vez: queda anotado en job_state, así que si después la borran o la
+// desmarcan no vuelve. Sin superadmin todavía no hace nada (init la crea). Devuelve si la creó.
+func (r *Repo) EnsureDefaultArea(ctx context.Context) (bool, error) {
+	const job = "default_area"
+	if done, err := r.JobState(ctx, job); err != nil || done != "" {
+		return false, err
+	}
+	var exists bool
+	var admin string
+	err := r.db.Read.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM workspaces WHERE everyone = 1 AND kind = 'area'),
+		COALESCE((SELECT id FROM users WHERE is_global_admin = 1 AND is_active = 1 AND offboarded_at IS NULL ORDER BY created_at, id LIMIT 1), '')`).
+		Scan(&exists, &admin)
+	if err != nil || admin == "" {
+		return false, err
+	}
+	created := false
+	if !exists {
+		// Si ya hay un área con la dirección "general", no se toca: el superadmin marca la que quiera.
+		if _, err := r.CreateDefaultArea(ctx, admin); err != nil && !errors.Is(err, ErrConflict) {
+			return false, err
+		} else if err == nil {
+			created = true
+		}
+	}
+	return created, r.SetJobState(ctx, job, `{"done":true}`)
+}
+
 // UpdateWorkspace cambia la configuración del área del Scope (§3.1, §5.1).
 func (r *Repo) UpdateWorkspace(ctx context.Context, s Scope, w Workspace) error {
 	_, err := r.db.Write.ExecContext(ctx, `UPDATE workspaces SET name = ?, description = ?, approval_mode = ?, viewers_can_propose = ?,

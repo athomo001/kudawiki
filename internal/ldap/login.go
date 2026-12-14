@@ -11,6 +11,7 @@ import (
 	goldap "github.com/go-ldap/ldap/v3"
 	"github.com/oklog/ulid/v2"
 
+	"github.com/athomo001/kudawiki/internal/audit"
 	"github.com/athomo001/kudawiki/internal/auth"
 	"github.com/athomo001/kudawiki/internal/repo"
 )
@@ -274,6 +275,9 @@ func readProfile(c config, e *goldap.Entry) (profile, error) {
 func (s *Service) provision(ctx context.Context, p profile) (repo.User, error) {
 	u, err := s.store.UserByLDAPGUID(ctx, p.GUID)
 	if errors.Is(err, repo.ErrNotFound) {
+		if local, err := s.store.UserByEmail(ctx, p.Email); err == nil && local.AuthSource == "local" && local.IsActive {
+			return s.adopt(ctx, local, p)
+		}
 		return s.create(ctx, p)
 	}
 	if err != nil {
@@ -290,9 +294,39 @@ func (s *Service) provision(ctx context.Context, p profile) (repo.User, error) {
 	return u, nil
 }
 
+// adopt migra al directorio la cuenta local con el mismo correo de quien acaba de probar su
+// contraseña del directorio (§8.6.3, decidido 2026-12-14): conserva su contenido y sus áreas, y
+// pierde la contraseña local, que la dejaría entrar después de su baja en el directorio. Un
+// superadmin la conserva y entra con las dos: sigue siendo la cuenta de emergencia (§8.3.4).
+// Solo desde el login: la sincronización no prueba ninguna contraseña.
+func (s *Service) adopt(ctx context.Context, u repo.User, p profile) (repo.User, error) {
+	meta := map[string]any{"dn": p.DN, "auto": true}
+	if u.IsGlobalAdmin {
+		err := s.store.AttachLDAPIdentity(ctx, u.ID, p.GUID, p.DN)
+		if errors.Is(err, repo.ErrConflict) {
+			return repo.User{}, auth.ErrAccountConflict
+		}
+		if err != nil {
+			return repo.User{}, err
+		}
+		meta["kept_password"] = true
+	} else {
+		closed, err := s.store.LinkLDAPUser(ctx, u.ID, p.GUID, p.DN, p.Email, p.Name)
+		if errors.Is(err, repo.ErrConflict) {
+			return repo.User{}, auth.ErrAccountConflict
+		}
+		if err != nil {
+			return repo.User{}, err
+		}
+		meta["previous_email"], meta["sessions_closed"] = u.Email, closed
+	}
+	s.audit.Record(ctx, audit.Event{Action: audit.LDAPAccountLink, TargetType: "user", TargetID: u.ID, Meta: meta})
+	return s.store.UserByID(ctx, u.ID)
+}
+
 // create da de alta una cuenta del directorio: al entrar por primera vez (JIT) o antes, en la
-// sincronización (§8.3.3). Otra cuenta con el mismo correo no se fusiona sola: quien controle el
-// correo en el directorio podría apropiarse de una cuenta local, incluida la de un admin (§8.6.3).
+// sincronización (§8.3.3). Si otra cuenta tiene el mismo correo no la crea: la migra el login
+// (adopt), o el superadmin desde el panel.
 func (s *Service) create(ctx context.Context, p profile) (repo.User, error) {
 	if _, err := s.store.UserByEmail(ctx, p.Email); err == nil {
 		s.log.Info("ldap account not created", "dn", p.DN, "reason", "another account has this email")

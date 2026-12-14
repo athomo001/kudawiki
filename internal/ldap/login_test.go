@@ -149,20 +149,45 @@ func TestLogin(t *testing.T) {
 	}
 }
 
-// Otra cuenta con el mismo correo no se fusiona sola (§8.6.3).
-func TestLoginAccountConflict(t *testing.T) {
+// Una cuenta local con el mismo correo se migra al directorio al entrar con él; el superadmin
+// conserva su contraseña y entra con las dos; una cuenta desactivada no se toca (§8.6.3).
+func TestLoginAdoptsLocalAccount(t *testing.T) {
 	f, d := loginFixture(t)
 	ctx := context.Background()
-	carla := person("carla", "Carla Ruiz", "512", "carla-guid-00003")
-	d.Add(carla, "clave-carla")
-	d.Set(carla.DN, "tokenGroups", sid("1101"))
-	if err := f.repo.CreateUser(ctx, repo.User{ID: "local-carla", Email: "carla@acme.cl", FullName: "Carla", PasswordHash: "x", IsActive: true, Locale: "es"}); err != nil {
-		t.Fatal(err)
+	add := func(name, guid string) {
+		p := person(name, name, "512", guid)
+		d.Add(p, "clave-"+name)
+		d.Set(p.DN, "tokenGroups", sid("1101"))
 	}
-	if _, err := f.svc.Login(ctx, "carla", "clave-carla"); !errors.Is(err, auth.ErrAccountConflict) {
-		t.Errorf("conflict = %v", err)
+	add("carla", "carla-guid-00003")
+	add("root", "root-guid-000004")
+	add("eva", "eva-guid-0000005")
+	for _, u := range []repo.User{
+		{ID: "local-carla", Email: "carla@acme.cl", FullName: "Carla", PasswordHash: "x", IsActive: true, Locale: "es"},
+		{ID: "local-root", Email: "root@acme.cl", FullName: "Root", PasswordHash: "x", IsActive: true, IsGlobalAdmin: true, Locale: "es"},
+		{ID: "local-eva", Email: "eva@acme.cl", FullName: "Eva", PasswordHash: "x", IsActive: false, Locale: "es"},
+	} {
+		if err := f.repo.CreateUser(ctx, u); err != nil {
+			t.Fatal(err)
+		}
 	}
-	if _, err := f.repo.UserByLDAPGUID(ctx, guidOf("carla-guid-00003")); !errors.Is(err, repo.ErrNotFound) {
+
+	u, err := f.svc.Login(ctx, "carla", "clave-carla")
+	if err != nil || u.ID != "local-carla" || u.AuthSource != "ldap" || u.PasswordHash != "" || u.LDAPGUID == "" {
+		t.Fatalf("local account not migrated: %+v, %v", u, err)
+	}
+
+	for range 2 { // la segunda vez la encuentra por su identidad
+		u, err = f.svc.Login(ctx, "root", "clave-root")
+		if err != nil || u.ID != "local-root" || u.AuthSource != "local" || u.PasswordHash != "x" || !u.IsGlobalAdmin {
+			t.Fatalf("superadmin = %+v, %v", u, err)
+		}
+	}
+
+	if _, err := f.svc.Login(ctx, "eva", "clave-eva"); !errors.Is(err, auth.ErrAccountConflict) {
+		t.Errorf("inactive local account = %v", err)
+	}
+	if _, err := f.repo.UserByLDAPGUID(ctx, guidOf("eva-guid-0000005")); !errors.Is(err, repo.ErrNotFound) {
 		t.Errorf("an account was created: %v", err)
 	}
 }

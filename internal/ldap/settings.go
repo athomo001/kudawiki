@@ -388,6 +388,7 @@ type store interface {
 	SetAvatar(ctx context.Context, userID string, png []byte) error
 	LocalSuperadmins(ctx context.Context) (int, error)
 	LinkLDAPUser(ctx context.Context, id, guid, dn, email, fullName string) (int64, error)
+	AttachLDAPIdentity(ctx context.Context, id, guid, dn string) error
 	// Sincronización (§8.3.3) y su estado (§8.6.5).
 	LDAPUsers(ctx context.Context) ([]repo.User, error)
 	LDAPMemberships(ctx context.Context) ([]repo.LDAPMembership, error)
