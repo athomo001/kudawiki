@@ -39,8 +39,13 @@ jobs:
         with:
           node-version-file: ui/.node-version
 
-      # Lo mismo que el CI: no se publica nada que no lo pase.
+      # Lo mismo que el CI: no se publica nada que no lo pase. Lanzado por tag.yml, el CI ya pasó en
+      # este mismo commit: repetir los tests eran 9 de los 15 minutos, así que solo se arma la UI
+      # que el binario embebe. Con una etiqueta empujada a mano nadie los corrió: van completos.
       - run: make test
+        if: github.event_name == 'push'
+      - run: make ui
+        if: github.event_name != 'push'
       - run: make lint
       - run: make audit
 

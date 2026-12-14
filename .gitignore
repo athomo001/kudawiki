@@ -27,6 +27,9 @@ ui/e2e/.auth/
 ui/test-results/
 ui/playwright-report/
 bin/
+# Binarios compilados a mano en la raíz (go build en Windows deja kudawiki.exe).
+/kudawiki
+/kudawiki.exe
 
 # Certificados de prueba de los directorios de F6 (test/ldap/certs.sh los genera).
 test/ldap/.certs/
