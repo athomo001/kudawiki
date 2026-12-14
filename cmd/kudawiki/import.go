@@ -40,7 +40,7 @@ func runImport(ctx context.Context, cfg config.Config, args []string, dryRun boo
 	fl := flag.NewFlagSet("import", flag.ContinueOnError)
 	mapFile := fl.String("map", "", "wikijs2: the YAML mapping of Wiki.js paths to areas")
 	dir := fl.String("dir", "", "wikijs2: the folder of the Wiki.js disk or Git storage")
-	dsn := fl.String("db", "", "wikijs2: postgres://… or mysql://… of the Wiki.js database")
+	dsn := fl.String("db", "", "wikijs2: postgres://…, mysql://… or sqlite:///path of the Wiki.js database")
 	areaSlug := fl.String("area", "", "markdown: the area to import into")
 	as := fl.String("as", "", "the superadmin the pages are created by")
 	if err := fl.Parse(args[1:]); err != nil {

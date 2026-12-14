@@ -17,6 +17,7 @@ import (
 	// Los drivers de la BD de Wiki.js: Go puro, sin CGO, como el resto del binario (§16).
 	_ "github.com/go-sql-driver/mysql"
 	_ "github.com/jackc/pgx/v5/stdlib"
+	_ "modernc.org/sqlite"
 )
 
 // Page es una página de Wiki.js tal como se leyó, antes de convertirla.
@@ -151,10 +152,15 @@ type DB struct {
 	mysql bool
 }
 
-// OpenDB abre la BD de Wiki.js. dsn: "postgres://usuario:clave@host:5432/wiki" o
-// "mysql://usuario:clave@tcp(host:3306)/wiki" (el formato del driver de MySQL con ese prefijo).
+// OpenDB abre la BD de Wiki.js. dsn: "postgres://usuario:clave@host:5432/wiki",
+// "mysql://usuario:clave@tcp(host:3306)/wiki" (el formato del driver de MySQL con ese prefijo) o
+// "sqlite:///ruta/wiki.db". SQLite acepta las mismas consultas que PostgreSQL ("camelCase", $1).
 func OpenDB(dsn string) (*DB, error) {
 	switch {
+	case strings.HasPrefix(dsn, "sqlite://"):
+		// Solo lectura: el importador nunca escribe en la base de Wiki.js.
+		db, err := sql.Open("sqlite", "file:"+strings.TrimPrefix(dsn, "sqlite://")+"?mode=ro")
+		return &DB{db: db}, err
 	case strings.HasPrefix(dsn, "postgres://"), strings.HasPrefix(dsn, "postgresql://"):
 		db, err := sql.Open("pgx", dsn)
 		return &DB{db: db}, err
@@ -162,7 +168,7 @@ func OpenDB(dsn string) (*DB, error) {
 		db, err := sql.Open("mysql", strings.TrimPrefix(dsn, "mysql://"))
 		return &DB{db: db, mysql: true}, err
 	}
-	return nil, errors.New(`the database must start with "postgres://" or "mysql://"`)
+	return nil, errors.New(`the database must start with "postgres://", "mysql://" or "sqlite://"`)
 }
 
 func (d *DB) Close() error { return d.db.Close() }
