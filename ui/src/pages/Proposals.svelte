@@ -53,7 +53,7 @@
       if (tab === 'pending') {
         pendingCount = list.length;
         // Ver las pendientes deja leídos sus avisos de la campana y ya no salen por correo (§12.1).
-        void api('POST', `${base}/proposals/seen`).catch(() => {});
+        void api('POST', `${base}/proposals/seen`).catch(() => {}); // ignorado: si falla, los avisos siguen sin leer
       }
     } catch (e) {
       error = errorText(codeOf(e));

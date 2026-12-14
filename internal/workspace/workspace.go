@@ -67,7 +67,7 @@ func NewService(s store, rec *audit.Recorder, log *slog.Logger) *Service {
 // Create es solo del superadmin; la ruta ya lo exige.
 func (s *Service) Create(ctx context.Context, slug, name string) (repo.Workspace, error) {
 	w := repo.Workspace{ID: ulid.Make().String(), Slug: strings.TrimSpace(slug), Name: strings.TrimSpace(name)}
-	if !slugRe.MatchString(w.Slug) || w.Name == "" {
+	if !slugRe.MatchString(w.Slug) || w.Name == "" || utf8.RuneCountInString(w.Name) > maxName {
 		return repo.Workspace{}, ErrInvalidArea
 	}
 	err := s.store.CreateWorkspace(ctx, w)
@@ -81,8 +81,12 @@ func (s *Service) Create(ctx context.Context, slug, name string) (repo.Workspace
 	return w, nil
 }
 
-// maxDescription: la descripción del área es un párrafo, no una página.
-const maxDescription = 500
+// maxDescription: la descripción del área es un párrafo, no una página. maxName es el mismo
+// tope que tiene el campo en la interfaz (revisión KW-10).
+const (
+	maxDescription = 500
+	maxName        = 80
+)
 
 // Settings es lo que el admin del área cambia en su configuración; lo que viene en nil queda
 // como estaba.
@@ -145,7 +149,7 @@ func (s *Service) Update(ctx context.Context, sc repo.Scope, in Settings) error 
 	if in.WatermarkN2 != nil && *in.WatermarkN2 != w.WatermarkN2 {
 		w.WatermarkN2, changed = *in.WatermarkN2, append(changed, "watermark_n2")
 	}
-	if w.Name == "" || utf8.RuneCountInString(w.Description) > maxDescription || (w.ApprovalMode != "direct" && w.ApprovalMode != "required") ||
+	if w.Name == "" || utf8.RuneCountInString(w.Name) > maxName || utf8.RuneCountInString(w.Description) > maxDescription || (w.ApprovalMode != "direct" && w.ApprovalMode != "required") ||
 		!validRetention(w.KeepLast, w.KeepDays) || w.ReviewDays < 0 || w.ReviewDays > 3650 {
 		return ErrInvalidArea
 	}

@@ -370,6 +370,10 @@ func (s *Service) testUser(ctx context.Context, c config, login string) (UserRep
 	}
 	// Los mismos pasos que el login: lo que se ve aquí es lo que recibiría al entrar.
 	groups, err := memberships(conn, c, e)
+	if errors.Is(err, errTokenGroupsDenied) {
+		r.Warnings = append(r.Warnings, "tokengroups_denied")
+		return r, nil
+	}
 	if err != nil {
 		return UserReport{}, &UnavailableError{err}
 	}

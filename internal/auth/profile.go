@@ -72,9 +72,7 @@ func (s *Service) ChangePassword(ctx context.Context, userID, sessionToken, curr
 	if err := s.store.ChangePassword(ctx, userID, hash); err != nil {
 		return err
 	}
-	s.mu.Lock()
-	delete(s.attempts, key)
-	s.mu.Unlock()
+	s.forget(key)
 	var closed int64
 	if revokeOthers {
 		if closed, err = s.store.DeleteOtherSessions(ctx, userID, hashToken(sessionToken)); err != nil {
@@ -89,7 +87,7 @@ func (s *Service) ChangePassword(ctx context.Context, userID, sessionToken, curr
 
 // SetAvatar guarda la foto ya re-codificada: nunca se sirve el archivo que subió la persona.
 func (s *Service) SetAvatar(ctx context.Context, userID string, data []byte) error {
-	png, err := AvatarPNG(data)
+	png, err := AvatarPNG(ctx, data)
 	if err != nil {
 		return err
 	}

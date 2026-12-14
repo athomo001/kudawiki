@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"runtime/debug"
 	"slices"
 	"strings"
 	"sync"
@@ -236,21 +237,38 @@ func (s *Service) RunNow(ctx context.Context) error {
 	if !s.begin("backup") {
 		return ErrBusy
 	}
+	s.background(ctx, "backup", func(ctx context.Context) (string, error) {
+		j, _, err := s.job(ctx, backup.Manual)
+		if err != nil {
+			return "", err
+		}
+		path, err := j.Make(ctx)
+		return filepath.Base(path), err
+	})
+	return nil
+}
+
+// background corre aparte una tarea que puede tardar más que una petición y deja su resultado
+// para el panel. Un panic queda como resultado fallido y en el log: sin esto tumbaba la wiki y el
+// panel quedaba "ocupado" para siempre (revisión KW-04).
+func (s *Service) background(ctx context.Context, kind string, work func(context.Context) (file string, err error)) {
 	go func() {
 		ctx := s.detach(ctx)
-		r := &Result{Kind: "backup"}
-		j, _, err := s.job(ctx, backup.Manual)
-		var path string
-		if err == nil {
-			path, err = j.Make(ctx)
-		}
-		r.At, r.File, r.OK = s.now(), filepath.Base(path), err == nil
+		r := &Result{Kind: kind}
+		defer func() {
+			if p := recover(); p != nil {
+				s.log.Error("job panic", "job", kind, "panic", p, "stack", string(debug.Stack()))
+				r.At, r.OK, r.Error = s.now(), false, "panic"
+			}
+			s.end(r)
+		}()
+		file, err := work(ctx)
+		r.At, r.File, r.OK = s.now(), file, err == nil
 		if err != nil {
 			r.Error = err.Error()
+			s.log.Error(kind+" failed", "err", err)
 		}
-		s.end(r)
 	}()
-	return nil
 }
 
 // Find es el respaldo de la lista con ese nombre: el nombre viene del navegador y solo vale uno
@@ -336,17 +354,7 @@ func (s *Service) Reset(ctx context.Context, keep, confirm string) error {
 	if !s.begin("reset") {
 		return ErrBusy
 	}
-	go func() {
-		ctx := s.detach(ctx)
-		r := &Result{Kind: "reset"}
-		file, err := s.reset(ctx, keep)
-		r.At, r.File, r.OK = s.now(), file, err == nil
-		if err != nil {
-			r.Error = err.Error()
-			s.log.Error("reset failed", "err", err)
-		}
-		s.end(r)
-	}()
+	s.background(ctx, "reset", func(ctx context.Context) (string, error) { return s.reset(ctx, keep) })
 	return nil
 }
 

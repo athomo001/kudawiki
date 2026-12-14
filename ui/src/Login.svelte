@@ -130,7 +130,7 @@
       {#if error}<p id="login-error" class="error" role="alert">{error}</p>{/if}
     {/if}
     {#if methods.includes('passkey') && canPasskey}
-      <button type="button" class={methods.includes('totp') ? 'login-passkey' : 'primary login-passkey'} disabled={busy} onclick={withPasskey}
+      <button type="button" class={methods.includes('totp') ? 'secondary login-passkey' : 'primary login-passkey'} disabled={busy} onclick={withPasskey}
         >{t('passkeys.use')}</button
       >
     {:else if !methods.includes('totp')}
@@ -154,7 +154,7 @@
       </button>
     </form>
     {#if site.passkeys && canPasskey}
-      <button type="button" class="login-passkey" disabled={busy} onclick={withPasskey}>{t('passkeys.login')}</button>
+      <button type="button" class="secondary login-passkey" disabled={busy} onclick={withPasskey}>{t('passkeys.login')}</button>
     {/if}
     {#if site.password_reset}<p class="login-alt"><a href="/forgot">{t('reset.forgot_link')}</a></p>{/if}
     <!-- La contraseña del directorio no se recupera en la wiki: se manda a la página de la empresa (§8.6.3). -->

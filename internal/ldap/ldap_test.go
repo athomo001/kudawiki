@@ -428,4 +428,16 @@ func TestFailover(t *testing.T) {
 	if _, err := f.svc.TestUser(context.Background(), p, "ana"); !errors.Is(err, ErrUnavailable) {
 		t.Errorf("all down = %v", err)
 	}
+
+	// Un controlador apagado que no contesta (192.0.2.1 es una dirección de documentación) no
+	// hace esperar el plazo de una operación, 10 s, sino el de conectar (revisión KL-05).
+	f.svc.last = ""
+	p.URLs = &[]string{"ldaps://192.0.2.1:636", d.URL}
+	start := time.Now()
+	if r, err := f.svc.TestUser(context.Background(), p, "ana"); err != nil || r.URL != d.URL {
+		t.Fatalf("report = %+v, %v", r, err)
+	}
+	if took := time.Since(start); took > dialTimeout+time.Second {
+		t.Errorf("a dead controller took %v", took)
+	}
 }

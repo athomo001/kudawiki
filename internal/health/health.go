@@ -34,7 +34,8 @@ const (
 type Problem struct {
 	Check    string   `json:"check"`
 	Severity Severity `json:"severity"`
-	Area     string   `json:"area,omitempty"`
+	Area     string   `json:"area,omitempty"`      // el slug, para armar el enlace
+	AreaName string   `json:"area_name,omitempty"` // lo que se muestra (revisión KU-07)
 	Page     string   `json:"page,omitempty"`
 	Detail   string   `json:"detail,omitempty"`
 }
@@ -103,7 +104,7 @@ func area(ctx context.Context, st store, o Options, w repo.Workspace) ([]Problem
 	sc := repo.Scope{WsID: w.ID, MaxRank: 3}
 	var out []Problem
 	add := func(check string, sev Severity, page, detail string) {
-		out = append(out, Problem{Check: check, Severity: sev, Area: w.Slug, Page: page, Detail: detail})
+		out = append(out, Problem{Check: check, Severity: sev, Area: w.Slug, AreaName: w.Name, Page: page, Detail: detail})
 	}
 
 	links, err := st.BrokenLinks(ctx, sc)

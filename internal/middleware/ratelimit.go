@@ -1,6 +1,7 @@
 package middleware
 
 import (
+	"github.com/athomo001/kudawiki/internal/ratelimit"
 	"math"
 	"net"
 	"net/http"
@@ -39,6 +40,7 @@ func RateLimit(l Limit, now func() time.Time) func(http.Handler) http.Handler {
 			if err != nil {
 				ip = r.RemoteAddr
 			}
+			ip = ratelimit.Network(ip)
 			t := now()
 			mu.Lock()
 			if t.Sub(swept) > time.Minute {

@@ -34,6 +34,7 @@ var (
 	UserProfileUpdate  = Action{"user.profile_update"}
 	UserInvite         = Action{"user.invite"}
 	UserInviteAccept   = Action{"user.invite_accept"}
+	UserTermsAccept    = Action{"user.terms_accept"} // condiciones de uso (§8.8): con la versión y la IP
 	WsCreate           = Action{"ws.create"}
 	WsUpdate           = Action{"ws.update"}
 	BackupRun          = Action{"backup.run"}

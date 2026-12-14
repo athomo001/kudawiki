@@ -26,7 +26,7 @@
   }
 </script>
 
-<main class="login">
+<main id="contenido" tabindex="-1" class="login">
   <p class="login-brand"><Brand size={40} /></p>
   <h1>{t('reset.forgot_title')}</h1>
   {#if sent}

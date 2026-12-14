@@ -80,15 +80,15 @@ type wikiToken struct {
 const secretPrefix = "secret:"
 
 // secret es el valor de un [[secret:valor]], tal cual (puede llevar "|" o mayúsculas).
-func (t *wikiToken) secret() (string, bool) {
-	value, ok := strings.CutPrefix(t.raw, secretPrefix)
+func (n *wikiToken) secret() (string, bool) {
+	value, ok := strings.CutPrefix(n.raw, secretPrefix)
 	value = strings.TrimSpace(value)
 	return value, ok && value != ""
 }
 
 // target es la ruta de un [[ruta|texto]], o "" si el token no es un enlace.
-func (t *wikiToken) target() string {
-	target, _, _ := strings.Cut(t.raw, "|")
+func (n *wikiToken) target() string {
+	target, _, _ := strings.Cut(n.raw, "|")
 	// toc y children son palabras reservadas (§4.10), no rutas.
 	if target = strings.TrimSpace(target); ValidSlug(target) && target != "toc" && target != "children" {
 		return target
@@ -330,8 +330,14 @@ func (transformer) Transform(doc *ast.Document, reader text.Reader, pc parser.Co
 		}
 		switch n := n.(type) {
 		case *ast.Heading:
-			if id, ok := n.AttributeString("id"); ok && (n.Level == 2 || n.Level == 3) {
-				opts.toc = append(opts.toc, Heading{Level: n.Level, ID: string(id.([]byte)), Text: string(n.Lines().Value(src))})
+			if id, ok := n.AttributeString("id"); ok {
+				if n.Level == 2 || n.Level == 3 {
+					opts.toc = append(opts.toc, Heading{Level: n.Level, ID: string(id.([]byte)), Text: string(n.Lines().Value(src))})
+				}
+				// El id lo elige el autor con el texto del título: con prefijo no choca con los
+				// de la interfaz (## ptab-approve robaría el foco de una pestaña, revisión KW-07).
+				// El ancla de la URL sigue sin prefijo: la resuelve scrollToHeading en ui/.
+				n.SetAttributeString("id", append([]byte(HeadingIDPrefix), id.([]byte)...))
 			}
 		case *extast.TaskCheckBox:
 			tasks = append(tasks, n)

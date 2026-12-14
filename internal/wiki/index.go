@@ -157,7 +157,8 @@ func extract(markdown string) extracted {
 			text := string(n.Lines().Value(src))
 			// El id lo pone el mismo parser que usa el render: es el ancla del encabezado en la página.
 			if id, ok := n.AttributeString("id"); ok {
-				sections = append(sections, sectionMark{at: content.Len(), heading: Heading{Level: n.Level, ID: string(id.([]byte)), Text: text}})
+				anchor := strings.TrimPrefix(string(id.([]byte)), HeadingIDPrefix)
+				sections = append(sections, sectionMark{at: content.Len(), heading: Heading{Level: n.Level, ID: anchor, Text: text}})
 			}
 			add(&headings, text)
 			return ast.WalkSkipChildren, nil

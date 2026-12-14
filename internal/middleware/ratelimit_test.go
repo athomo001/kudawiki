@@ -1,6 +1,7 @@
 package middleware
 
 import (
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -40,5 +41,16 @@ func TestRateLimit(t *testing.T) {
 	}
 	if w := do("10.0.0.1"); w.Code != http.StatusTooManyRequests {
 		t.Errorf("refill gave more than one token: %d", w.Code)
+	}
+
+	// En IPv6 el balde es del /64: cambiar de dirección dentro de la red no da fichas nuevas (KW-05).
+	for i := 0; i < 3; i++ {
+		do(fmt.Sprintf("[2001:db8::%d]", i+1))
+	}
+	if w := do("[2001:db8::99]"); w.Code != http.StatusTooManyRequests {
+		t.Errorf("same /64: %d", w.Code)
+	}
+	if w := do("[2001:db9::1]"); w.Code != http.StatusNoContent {
+		t.Errorf("another /64: %d", w.Code)
 	}
 }

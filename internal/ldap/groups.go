@@ -251,6 +251,11 @@ func (c config) groupFilter() string {
 	return Flavors[c.Flavor].GroupFilter
 }
 
+// errTokenGroupsDenied: en AD toda persona tiene al menos su grupo primario (Domain Users), así que
+// tokenGroups vacío no es "sin grupos" sino que la cuenta de servicio no lo puede leer: AD omite el
+// atributo sin dar error si no está en Windows Authorization Access Group (revisión KL-03).
+var errTokenGroupsDenied = errors.New("service account cannot read tokenGroups")
+
 // memberships devuelve los grupos de una persona, también los heredados por anidamiento (§8.3.1).
 // En AD salen de tokenGroups, en una consulta y solo con el SID; en los demás, buscando los
 // grupos que la tienen como miembro y después los grupos de esos grupos, hasta maxDepth.
@@ -274,6 +279,9 @@ func memberships(conn *goldap.Conn, c config, e *goldap.Entry) ([]Group, error) 
 					}
 				}
 			}
+		}
+		if len(groups) == 0 {
+			return nil, errTokenGroupsDenied
 		}
 		return groups, nil
 	}

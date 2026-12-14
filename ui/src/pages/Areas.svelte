@@ -93,9 +93,9 @@
           <td class="row-actions">
             <Dropdown label={t('admin.actions_for', { name: a.name })} class="icon-btn" align="end" closeOnSelect>
               {#snippet trigger()}<Icon name="more" />{/snippet}
-              <ul class="menu" role="menu">
-                <li><a role="menuitem" href={`/admin/areas/${a.id}`}>{t('admin.area_edit_full')}</a></li>
-                <li><a role="menuitem" href={`/admin/areas/${a.id}/members`}>{t('admin.members_link')}</a></li>
+              <ul class="menu">
+                <li><a href={`/admin/areas/${a.id}`}>{t('admin.area_edit_full')}</a></li>
+                <li><a href={`/admin/areas/${a.id}/members`}>{t('admin.members_link')}</a></li>
               </ul>
             </Dropdown>
           </td>

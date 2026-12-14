@@ -24,11 +24,20 @@ func RequestID(ctx context.Context) string {
 type statusWriter struct {
 	http.ResponseWriter
 	status int
+	wrote  bool // la cabecera ya salió: después no se puede cambiar el código
 }
 
 func (w *statusWriter) WriteHeader(code int) {
-	w.status = code
+	if w.wrote {
+		return
+	}
+	w.status, w.wrote = code, true
 	w.ResponseWriter.WriteHeader(code)
+}
+
+func (w *statusWriter) Write(b []byte) (int, error) {
+	w.wrote = true
+	return w.ResponseWriter.Write(b)
 }
 
 // Unwrap deja que http.ResponseController llegue al writer de verdad: el aviso de edición
@@ -46,6 +55,9 @@ func Log(logger *slog.Logger) func(http.Handler) http.Handler {
 			start := time.Now()
 			defer func() {
 				if p := recover(); p != nil {
+					if p == http.ErrAbortHandler {
+						panic(p) // así corta net/http una respuesta a propósito: no es un error (revisión KW-09)
+					}
 					logger.Error("panic", "request_id", id, "panic", p)
 					sw.WriteHeader(http.StatusInternalServerError)
 				}

@@ -45,7 +45,7 @@
     if (!open || !target) return;
     api<PageRef[]>('GET', `/w/${target}/tree`)
       .then((r) => (refs = r))
-      .catch(() => {});
+      .catch(() => {}); // ignorado: ayuda del diálogo: el servidor igual decide si publica o propone
   });
 
   // Qué va a pasar con esa ruta en esa área: las excepciones por subárbol cuentan (§5.2.1).
@@ -57,7 +57,7 @@
       .then((r) => {
         if (path === to.trim()) mustPropose = r.must_propose;
       })
-      .catch(() => {});
+      .catch(() => {}); // ignorado: ayuda del diálogo: el servidor igual decide si publica o propone
   });
 
   async function submit(e: SubmitEvent) {

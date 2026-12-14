@@ -123,9 +123,7 @@ func (s *Service) BeginTOTP(ctx context.Context, u repo.User, issuer string) (TO
 		return TOTPSetup{}, ErrTOTPEnabled
 	}
 	secret := make([]byte, 20) // 160 bits, lo que recomienda RFC 4226 §4
-	if _, err := rand.Read(secret); err != nil {
-		return TOTPSetup{}, err
-	}
+	rand.Read(secret)          // desde Go 1.24 nunca falla: sin aleatoriedad, el programa se detiene
 	enc, err := crypto.Seal(s.mfa.Key.Key, secret, TOTPAAD(u.ID))
 	if err != nil {
 		return TOTPSetup{}, err
@@ -441,9 +439,7 @@ const recoveryAlphabet = "abcdefghijkmnpqrstuvwxyz23456789"
 func newRecoveryCodes() (codes, hashes []string, err error) {
 	for range recoveryCount {
 		raw := make([]byte, 16)
-		if _, err := rand.Read(raw); err != nil {
-			return nil, nil, err
-		}
+		rand.Read(raw) // desde Go 1.24 nunca falla: sin aleatoriedad, el programa se detiene
 		var b strings.Builder
 		for i, c := range raw {
 			if i > 0 && i%4 == 0 {

@@ -175,7 +175,10 @@
               <a href={`${base}/reads/${r.id}`}>{r.page.title}</a> <LevelBadge level={r.page.level} />
               <br /><small class="muted">{t('reading.asked_by', { name: r.created_by, ago: ago(r.created_at) })}{#if r.closed_at} · {t('reading.closed')}{/if}</small>
             </td>
-            <td>{t('reading.progress_line', { confirmed: String(r.confirmed ?? 0), total: String(r.recipients ?? 0), opened: String(r.opened ?? 0) })}</td>
+            <td>
+              {t('reading.progress_line', { confirmed: String(r.confirmed ?? 0), total: String(r.recipients ?? 0), opened: String(r.opened ?? 0) })}
+              <meter class="progress" min="0" max={r.recipients || 1} value={r.confirmed ?? 0} aria-hidden="true"></meter>
+            </td>
             <td>{r.due_at ? formatDate(r.due_at, locale()) : '—'}</td>
           </tr>
         {/each}

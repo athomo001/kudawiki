@@ -248,9 +248,7 @@ func mimeMessage(from mail.Address, to, subject, text string, html, logo []byte,
 		return nil, ErrInvalid
 	}
 	id := make([]byte, 16)
-	if _, err := rand.Read(id); err != nil {
-		return nil, err
-	}
+	rand.Read(id) // desde Go 1.24 nunca falla: sin aleatoriedad, el programa se detiene
 	domain := from.Address[strings.LastIndexByte(from.Address, '@')+1:]
 
 	var alt bytes.Buffer

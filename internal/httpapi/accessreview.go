@@ -1,21 +1,11 @@
 package httpapi
 
 import (
-	"context"
 	"net/http"
 	"time"
 
 	"github.com/athomo001/kudawiki/internal/accessreview"
-	"github.com/athomo001/kudawiki/internal/repo"
 )
-
-// accessReviewService es la revisión periódica de accesos (§21.2.7).
-type accessReviewService interface {
-	Area(ctx context.Context, sc repo.Scope) (accessreview.Status, []repo.Member, error)
-	ConfirmArea(ctx context.Context, sc repo.Scope, u repo.User) error
-	Global(ctx context.Context) (accessreview.Status, []repo.AdminAccess, []accessreview.AreaStatus, error)
-	ConfirmGlobal(ctx context.Context, u repo.User) error
-}
 
 func accessReviewJSON(st accessreview.Status) map[string]any {
 	out := map[string]any{"due_at": st.DueAt.UTC().Format(time.RFC3339), "overdue": st.Overdue, "last": nil}

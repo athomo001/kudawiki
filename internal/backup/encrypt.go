@@ -39,9 +39,7 @@ var ErrBadKey = errors.New("the backup key does not decrypt this file, or the fi
 // GenerateKey crea la llave de respaldo una sola vez (O_EXCL), con permisos 0400.
 func GenerateKey(path string) error {
 	key := make([]byte, KeySize)
-	if _, err := rand.Read(key); err != nil {
-		return err
-	}
+	rand.Read(key) // desde Go 1.24 nunca falla: sin aleatoriedad, el programa se detiene
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return err
 	}
@@ -74,9 +72,7 @@ func Encrypt(dst io.Writer, src io.Reader, key []byte) error {
 		return err
 	}
 	prefix := make([]byte, aead.NonceSize()-8)
-	if _, err := rand.Read(prefix); err != nil {
-		return err
-	}
+	rand.Read(prefix) // desde Go 1.24 nunca falla: sin aleatoriedad, el programa se detiene
 	if _, err := dst.Write(append(append([]byte{}, encMagic...), prefix...)); err != nil {
 		return err
 	}

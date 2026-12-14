@@ -3,7 +3,6 @@ package auth
 import (
 	"context"
 	"errors"
-	"net/mail"
 	"strings"
 
 	"github.com/athomo001/kudawiki/internal/audit"
@@ -58,9 +57,6 @@ func (s *Service) SetPassword(ctx context.Context, email, password string) error
 // wiki en uso.
 func (s *Service) CreateEmergencySuperadmin(ctx context.Context, email, fullName, password string) error {
 	email, fullName = strings.TrimSpace(email), strings.TrimSpace(fullName)
-	if addr, err := mail.ParseAddress(email); err != nil || addr.Address != email || fullName == "" {
-		return ErrInvalidUser
-	}
 	err := s.CreateSuperadmin(ctx, email, fullName, password)
 	if errors.Is(err, repo.ErrConflict) {
 		return ErrEmailTaken

@@ -3,6 +3,7 @@ package auth
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"testing"
 	"time"
@@ -209,5 +210,40 @@ func TestLoginRateLimit(t *testing.T) {
 	c.t = c.t.Add(loginForgetIdle)
 	if err := wrong(); !errors.Is(err, ErrInvalidCredentials) {
 		t.Errorf("after 15 idle minutes: %v", err)
+	}
+}
+
+// Probar correos distintos desde una IP no llena los lugares de Argon2id (revisión KW-03): el
+// intento 21 del mismo minuto se frena antes de verificar nada, y al minuto siguiente se puede.
+func TestLoginPerIP(t *testing.T) {
+	s, _, c := newService(t)
+	ctx := context.Background()
+	for i := range loginPerIP {
+		if _, err := s.Login(ctx, "10.0.0.9", fmt.Sprintf("nadie%d@empresa.cl", i), "x"); !errors.Is(err, ErrInvalidCredentials) {
+			t.Fatalf("attempt %d: %v", i+1, err)
+		}
+	}
+	var limited RateLimitedError
+	if _, err := s.Login(ctx, "10.0.0.9", "ana@empresa.cl", goodPassword); !errors.As(err, &limited) {
+		t.Fatalf("attempt %d = %v", loginPerIP+1, err)
+	}
+	// Otra IP no comparte el tope.
+	if _, err := session(s.Login(ctx, "10.0.0.10", "ana@empresa.cl", goodPassword)); err != nil {
+		t.Fatal(err)
+	}
+	c.t = c.t.Add(time.Minute)
+	if _, err := session(s.Login(ctx, "10.0.0.9", "ana@empresa.cl", goodPassword)); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// Toda cuenta local tiene un correo de verdad: el login da por hecho que lo escrito sin "@" es un
+// usuario del directorio (revisión KL-04), y `kudawiki init` tampoco crea una sin él.
+func TestCreateSuperadminNeedsAnEmail(t *testing.T) {
+	s, _, _ := newService(t)
+	for _, email := range []string{"admin", "", "Admin <admin@empresa.cl>"} {
+		if err := s.CreateSuperadmin(context.Background(), email, "Admin", goodPassword); !errors.Is(err, ErrInvalidUser) {
+			t.Errorf("%q: %v", email, err)
+		}
 	}
 }

@@ -79,6 +79,15 @@ func (a api) me(w http.ResponseWriter, r *http.Request) {
 		a.fail(w, r, err)
 		return
 	}
+	terms, rev, err := a.Branding.Terms(r.Context())
+	if err != nil {
+		a.fail(w, r, err)
+		return
+	}
+	var pending map[string]string
+	if rev != "" && u.TermsRev != rev {
+		pending = map[string]string{"text": terms, "rev": rev}
+	}
 	// Los slugs viejos de sus áreas (B17): la interfaz lleva una URL vieja a la nueva.
 	aliases, err := a.Read.MembershipAliases(r.Context(), u.ID)
 	if err != nil {
@@ -104,7 +113,41 @@ func (a api) me(w http.ResponseWriter, r *http.Request) {
 		"totp": totp, "mfa_setup_required": totp.Required && !totp.Enabled && u.Passkeys == 0,
 		"passkeys": map[string]any{"count": u.Passkeys, "available": a.Auth.PasskeysAvailable()},
 		"vault":    u.HasVault, // §6.3: sin bóveda no se le pueden compartir sellados
+		"terms":    pending,    // condiciones por aceptar (§8.8); null si no hay
 	})
+}
+
+// termsPaths es lo único que puede pedir quien no aceptó las condiciones de uso vigentes (§8.8):
+// verse a sí mismo (ahí vienen las condiciones), aceptarlas o salir.
+var termsPaths = map[string]bool{
+	"GET /api/auth/me":      true,
+	"POST /api/auth/logout": true,
+	"POST /api/me/terms":    true,
+}
+
+// acceptTerms es POST /me/terms. Lleva la versión que la persona leyó: si el superadmin cambió el
+// texto mientras tanto, 409 terms_changed y la interfaz muestra el nuevo (revisión KC-04).
+func (a api) acceptTerms(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		Rev string `json:"rev"`
+	}
+	if !a.decode(w, r, &in) {
+		return
+	}
+	_, rev, err := a.Branding.Terms(r.Context())
+	if err != nil {
+		a.fail(w, r, err)
+		return
+	}
+	if rev == "" || in.Rev != rev {
+		a.error(w, r, http.StatusConflict, "terms_changed", nil)
+		return
+	}
+	if err := a.Auth.AcceptTerms(r.Context(), currentUser(r), rev); err != nil {
+		a.fail(w, r, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
 }
 
 // setPreferences es PATCH /me: nombre, idioma y preferencias de lectura (SPEC §14.1, §15).
@@ -169,6 +212,14 @@ func (a api) requireSession(next http.Handler) http.Handler {
 			return
 		} else if setup && !mfaSetupPaths[r.Method+" "+r.URL.Path] {
 			a.error(w, r, http.StatusForbidden, "mfa_setup_required", nil)
+			return
+		}
+		// Sin aceptar las condiciones de uso vigentes, solo puede leerlas y aceptarlas (§8.8).
+		if _, rev, err := a.Branding.Terms(r.Context()); err != nil {
+			a.fail(w, r, err)
+			return
+		} else if rev != "" && u.TermsRev != rev && !termsPaths[r.Method+" "+r.URL.Path] {
+			a.error(w, r, http.StatusForbidden, "terms_required", nil)
 			return
 		}
 		ctx := audit.WithActor(context.WithValue(r.Context(), userKey{}, u),

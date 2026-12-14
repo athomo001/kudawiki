@@ -3,6 +3,7 @@ package auth
 import (
 	"context"
 	"errors"
+	"github.com/athomo001/kudawiki/internal/audit"
 
 	"github.com/athomo001/kudawiki/internal/repo"
 )
@@ -43,4 +44,14 @@ func (s *Service) SetPreferences(ctx context.Context, userID string, p Preferenc
 		return ErrInvalidPreferences
 	}
 	return s.store.SetPreferences(ctx, userID, locale, prefs, mode)
+}
+
+// AcceptTerms registra que la persona aceptó la versión rev de las condiciones de uso (§8.8). La
+// auditoría guarda quién, cuándo, desde qué IP y qué versión: es la prueba (revisión KC-04).
+func (s *Service) AcceptTerms(ctx context.Context, u repo.User, rev string) error {
+	if err := s.store.AcceptTerms(ctx, u.ID, rev); err != nil {
+		return err
+	}
+	s.audit.Record(ctx, audit.Event{Action: audit.UserTermsAccept, TargetType: "user", TargetID: u.ID, Meta: map[string]any{"rev": rev}})
+	return nil
 }

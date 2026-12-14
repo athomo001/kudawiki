@@ -123,9 +123,7 @@ func Rotate(ctx context.Context, s store, keyFile string, backup func() (string,
 			return r, fmt.Errorf("backup before rotating: %w", err)
 		}
 		newKey = make([]byte, crypto.MasterKeySize)
-		if _, err := rand.Read(newKey); err != nil {
-			return r, err
-		}
+		rand.Read(newKey) // desde Go 1.24 nunca falla: sin aleatoriedad, el programa se detiene
 		err = crypto.WriteMasterKey(next, newKey)
 	}
 	if err != nil {

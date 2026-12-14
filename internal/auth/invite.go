@@ -25,12 +25,19 @@ var (
 	ErrNotInvited = errors.New("not_invited")
 )
 
+// validUser: toda cuenta local tiene un correo de verdad y un nombre. El login cuenta con eso:
+// lo que se escribe sin "@" solo puede ser un usuario del directorio (revisión KL-04).
+func validUser(email, fullName string) bool {
+	addr, err := mail.ParseAddress(email)
+	return err == nil && addr.Address == email && fullName != ""
+}
+
 // Invite da de alta a una persona sin contraseña: el superadmin nunca define la contraseña de
 // otro (SPEC §8.5.3). Con correo, la invitación sale por la cola y el token vuelve vacío; sin
 // correo, vuelve el token para mostrar el enlace una sola vez.
 func (s *Service) Invite(ctx context.Context, actorID, email, fullName string) (string, error) {
 	email, fullName = strings.TrimSpace(email), strings.TrimSpace(fullName)
-	if addr, err := mail.ParseAddress(email); err != nil || addr.Address != email || fullName == "" {
+	if !validUser(email, fullName) {
 		return "", ErrInvalidUser
 	}
 	token, err := newToken()

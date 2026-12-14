@@ -4,18 +4,18 @@ package httpapi
 
 import (
 	"bytes"
-	"context"
 	"crypto/rand"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
-	"io"
+	"github.com/athomo001/kudawiki/internal/accessreview"
+	"github.com/athomo001/kudawiki/internal/areaio"
+	"github.com/athomo001/kudawiki/internal/database"
 	"io/fs"
 	"log/slog"
 	"net"
 	"net/http"
 	"net/url"
-	"os"
 	"path"
 	"strings"
 	"time"
@@ -49,331 +49,37 @@ import (
 	chimw "github.com/go-chi/chi/v5/middleware"
 )
 
-type authService interface {
-	Login(ctx context.Context, ip, email, password string) (auth.LoginResult, error)
-	// Segundo factor (§8.1).
-	VerifyLogin(ctx context.Context, challenge, code string) (string, error)
-	NeedsMFASetup(ctx context.Context, u repo.User) (bool, error)
-	// El mínimo de las contraseñas locales (§8.1).
-	PasswordMin(ctx context.Context) (int, error)
-	SetPasswordMin(ctx context.Context, actorID string, n int) error
-	TOTPStatus(ctx context.Context, u repo.User) (auth.TOTPStatus, error)
-	BeginTOTP(ctx context.Context, u repo.User, issuer string) (auth.TOTPSetup, error)
-	ConfirmTOTP(ctx context.Context, u repo.User, sessionToken, code string, revokeOthers bool) ([]string, error)
-	DisableTOTP(ctx context.Context, u repo.User, sessionToken, password, code string, revokeOthers bool) error
-	ResetTOTP(ctx context.Context, userID string) error
-	// Passkeys (§8.1): las opciones y las credenciales viajan como el JSON de WebAuthn.
-	PasskeysAvailable() bool
-	Passkeys(ctx context.Context, u repo.User) ([]auth.PasskeyInfo, error)
-	BeginPasskey(ctx context.Context, u repo.User, sessionToken, rpName string) (json.RawMessage, error)
-	FinishPasskey(ctx context.Context, u repo.User, sessionToken, name string, credential []byte) (auth.PasskeyInfo, error)
-	DeletePasskey(ctx context.Context, u repo.User, id string) error
-	BeginPasskeyLogin(ctx context.Context) (json.RawMessage, string, error)
-	FinishPasskeyLogin(ctx context.Context, ip, token, challenge string, credential []byte) (string, error)
-	BeginPasskeyReauth(ctx context.Context, u repo.User, sessionToken string) (json.RawMessage, error)
-	FinishPasskeyReauth(ctx context.Context, u repo.User, sessionToken string, credential []byte) error
-	// Reautenticación antes de lo delicado (§8.2).
-	Reauth(ctx context.Context, u repo.User, sessionToken, password, code string) error
-	Reauthenticated(ctx context.Context, sessionToken string) (bool, error)
-	// Mis sesiones (§8.2) y el cierre desde el panel (B16).
-	Sessions(ctx context.Context, u repo.User, sessionToken string) ([]auth.SessionInfo, error)
-	RevokeSession(ctx context.Context, u repo.User, id string) error
-	RevokeOtherSessions(ctx context.Context, u repo.User, sessionToken string) (int64, error)
-	AdminRevokeSessions(ctx context.Context, userID string) (int64, error)
-	Authenticate(ctx context.Context, token string) (repo.User, error)
-	Check(ctx context.Context, token string) (repo.User, error)
-	Logout(ctx context.Context, token string) error
-	Invite(ctx context.Context, actorID, email, fullName string) (string, error)
-	ResendInvite(ctx context.Context, actorID, userID string) (string, error)
-	AcceptInvite(ctx context.Context, token, password string) error
-	// Recuperación de contraseña (§8.5).
-	ResetAvailable(ctx context.Context) bool
-	RequestPasswordReset(ctx context.Context, ip, email string) error
-	CompletePasswordReset(ctx context.Context, token, password string) error
-	AdminPasswordReset(ctx context.Context, actorID, ip, userID string, emailed bool) (string, error)
-	SetPreferences(ctx context.Context, userID string, p auth.Preferences) error
-	UnknownResets() int64
-	SetFullName(ctx context.Context, userID, name string) error
-	ChangePassword(ctx context.Context, userID, sessionToken, current, next string, revokeOthers bool) error
-	SetAvatar(ctx context.Context, userID string, data []byte) error
-	DeleteAvatar(ctx context.Context, userID string) error
-	Avatar(ctx context.Context, userID string) ([]byte, error)
-}
-
-type workspaceService interface {
-	Create(ctx context.Context, slug, name string) (repo.Workspace, error)
-	Update(ctx context.Context, sc repo.Scope, in workspace.Settings) error
-	SetMember(ctx context.Context, a workspace.Actor, sc repo.Scope, email, role string) error
-	RemoveMember(ctx context.Context, a workspace.Actor, sc repo.Scope, userID string) error
-	Detach(ctx context.Context, a workspace.Actor, sc repo.Scope, userID string) error
-}
-
-type wikiService interface {
-	Get(ctx context.Context, sc repo.Scope, slug string) (repo.Page, error)
-	Save(ctx context.Context, sc repo.Scope, actorID string, base int, w repo.PageWrite) error
-	Revert(ctx context.Context, sc repo.Scope, actorID, slug string, n, base int) error
-	SetTags(ctx context.Context, sc repo.Scope, slug string, tags []string) error
-	SetInfo(ctx context.Context, sc repo.Scope, slug string, description, icon *string) error
-	Verify(ctx context.Context, sc repo.Scope, actorID, slug string) error
-	SetReview(ctx context.Context, sc repo.Scope, actorID, slug string, ownerID *string, days *int) error
-	Move(ctx context.Context, sc repo.Scope, actorID, from, to string) error
-	Order(ctx context.Context, sc repo.Scope, parent string, slugs []string) error
-	SetLevel(ctx context.Context, sc repo.Scope, actorID, slug string, level int) error
-	Delete(ctx context.Context, sc repo.Scope, actorID, slug string) error
-	Restore(ctx context.Context, sc repo.Scope, actorID, id string) error
-	Announce(ctx context.Context, sc repo.Scope, actorID, title, body string) (string, error)
-	DeleteAnnouncement(ctx context.Context, sc repo.Scope, actorID, id string) error
-	// Plantillas (§4.9).
-	SaveTemplate(ctx context.Context, sc repo.Scope, actorID string, t repo.Template) (string, error)
-	DeleteTemplate(ctx context.Context, sc repo.Scope, id string) error
-	UseTemplate(ctx context.Context, sc repo.Scope, id, title, author string, now time.Time) (repo.Template, error)
-	// Quién publica directo y las excepciones por subárbol (§5.1, §5.2.1).
-	MustPropose(ctx context.Context, sc repo.Scope, slug string) (bool, error)
-	ApprovalOverrides(ctx context.Context, sc repo.Scope) ([]repo.ApprovalOverride, error)
-	SetApprovalOverride(ctx context.Context, sc repo.Scope, prefix, mode string) error
-	DeleteApprovalOverride(ctx context.Context, sc repo.Scope, prefix string) error
-}
-
-// proposalService son las propuestas (§5.2).
-type proposalService interface {
-	Create(ctx context.Context, sc repo.Scope, authorID string, d proposals.Draft) (string, error)
-	Open(ctx context.Context, sc repo.Scope, userID, slug string) (string, error)
-	List(ctx context.Context, sc repo.Scope, userID, view string) ([]repo.Proposal, error)
-	Review(ctx context.Context, sc repo.Scope, userID, id string) (proposals.Detail, error)
-	Update(ctx context.Context, sc repo.Scope, userID, id string, d proposals.Draft) error
-	Resubmit(ctx context.Context, sc repo.Scope, userID, id string) error
-	Withdraw(ctx context.Context, sc repo.Scope, userID, id string) error
-	Approve(ctx context.Context, sc repo.Scope, reviewerID, id, comment string, edit *proposals.Draft) (int, error)
-	Reject(ctx context.Context, sc repo.Scope, reviewerID, id, comment string) error
-}
-
-// sealedService son los documentos sellados (§6).
-type sealedService interface {
-	Create(ctx context.Context, sc repo.Scope, actorID, session, slug, password string, c sealed.Content) (string, error)
-	InArea(ctx context.Context, sc repo.Scope, u repo.User) ([]repo.SealedRef, error)
-	Doc(ctx context.Context, u repo.User, session, id string) (repo.SealedDoc, bool, error)
-	UnlockPassword(ctx context.Context, u repo.User, session, id, password string) error
-	UnlockAsAdmin(ctx context.Context, u repo.User, session, id string) error
-	SetPassword(ctx context.Context, u repo.User, session, id, password string) error
-	UnlockVault(ctx context.Context, u repo.User, session, id, vaultKey string) error
-	Grants(ctx context.Context, u repo.User, id string) ([]repo.SealedGrant, error)
-	Grant(ctx context.Context, u repo.User, session, id, email, permission string) error
-	Revoke(ctx context.Context, u repo.User, id, userID string) error
-	Mine(ctx context.Context, u repo.User) ([]repo.MySealed, error)
-	SetVault(ctx context.Context, u repo.User, vaultKey string) (int64, error)
-	Read(ctx context.Context, u repo.User, session, id string, n int) (sealed.View, error)
-	History(ctx context.Context, u repo.User, session, id string) ([]repo.SealedRevision, error)
-	Save(ctx context.Context, u repo.User, session, id string, base int, c sealed.Content) (int, error)
-	Delete(ctx context.Context, u repo.User, id, confirm string) error
-	Declassify(ctx context.Context, u repo.User, id string) (repo.SealedDoc, error)
-	RequestReset(ctx context.Context, u repo.User, id string) error
-	ApproveReset(ctx context.Context, u repo.User, id string) error
-	CompleteReset(ctx context.Context, u repo.User, session, id, password string) error
-	ResetState(requested bool, expires time.Time) string
-	All(ctx context.Context) ([]repo.AdminSealed, error)
-	AddFile(ctx context.Context, u repo.User, session, id, filename string, body io.Reader) (sealed.File, error)
-	OpenFile(ctx context.Context, u repo.User, session, id, fileID string) (sealed.File, []byte, error)
-}
-
-// shareService son los artículos compartidos entre áreas (§4.19).
-type shareService interface {
-	Targets(ctx context.Context, sc repo.Scope) ([]repo.ShareTarget, error)
-	Request(ctx context.Context, sc repo.Scope, actorID, slug string, targets []string) (bool, error)
-	List(ctx context.Context, sc repo.Scope, pageID string) ([]repo.Share, error)
-	Approve(ctx context.Context, sc repo.Scope, reviewerID, id string) error
-	Reject(ctx context.Context, sc repo.Scope, reviewerID, id, comment string) error
-	Unshare(ctx context.Context, sc repo.Scope, actorID, id string) error
-	Shared(ctx context.Context, sc repo.Scope) ([]repo.SharedArticle, error)
-	Article(ctx context.Context, sc repo.Scope, id string) (repo.SharedArticle, error)
-	Remove(ctx context.Context, sc repo.Scope, actorID, id string) error
-	Search(ctx context.Context, sc repo.Scope, match string, limit int) ([]repo.SharedSearchHit, error)
-	Audience(ctx context.Context, sc repo.Scope, pageID string) ([]repo.ShareAudience, error)
-	Sweep(ctx context.Context, sc repo.Scope, actorID string)
-}
-
-type mediaService interface {
-	Upload(ctx context.Context, sc repo.Scope, actorID, filename string, body io.Reader) (repo.Media, error)
-	Open(ctx context.Context, sc repo.Scope, viewerID, id string, thumb bool) (repo.Media, *os.File, error)
-	OpenShared(ctx context.Context, sc repo.Scope, shareID, id string, thumb bool) (repo.Media, *os.File, error)
-	List(ctx context.Context, sc repo.Scope, viewerID, q string) ([]repo.MediaItem, error)
-	Delete(ctx context.Context, sc repo.Scope, viewerID, id string) ([]repo.PageRef, error)
-}
-
-// personalService es el espacio personal (§7).
-type personalService interface {
-	Of(ctx context.Context, userID string) (repo.Workspace, error)
-	Audit(ctx context.Context, u repo.User, slug, path string) (repo.Workspace, error)
-	Publish(ctx context.Context, actorID string, from, area personal.Space, slug, to string) (personal.Result, error)
-}
-
-// readingService es el acuse de lectura (§4.14).
-type readingService interface {
-	Create(ctx context.Context, sc repo.Scope, actorID string, in reading.Input) (string, error)
-	Candidates(ctx context.Context, sc repo.Scope, actorID, slug string) ([]repo.Member, error)
-	List(ctx context.Context, sc repo.Scope, actorID string) ([]reading.Summary, error)
-	Get(ctx context.Context, sc repo.Scope, actorID, id string) (reading.Detail, error)
-	Close(ctx context.Context, sc repo.Scope, actorID, id string) error
-	Opened(ctx context.Context, sc repo.Scope, userID string, page repo.Page) ([]repo.MyRead, error)
-	Ack(ctx context.Context, sc repo.Scope, userID, id string, revision int) error
-}
-
-// quizService son los cuestionarios (§4.16).
-type quizService interface {
-	Create(ctx context.Context, sc repo.Scope, actorID, slug, title string) (string, error)
-	List(ctx context.Context, sc repo.Scope, actorID, slug string) ([]quiz.Listed, error)
-	Get(ctx context.Context, sc repo.Scope, actorID, id string) (quiz.View, error)
-	Update(ctx context.Context, sc repo.Scope, actorID, id string, p quiz.Patch) (quiz.Draft, error)
-	Publish(ctx context.Context, sc repo.Scope, actorID, id string) (int, error)
-	Archive(ctx context.Context, sc repo.Scope, actorID, id string) error
-	Delete(ctx context.Context, sc repo.Scope, actorID, id string) error
-	Preview(ctx context.Context, sc repo.Scope, actorID, id string) (quiz.AttemptView, error)
-	Start(ctx context.Context, sc repo.Scope, actorID, id string) (quiz.AttemptView, error)
-	Save(ctx context.Context, sc repo.Scope, actorID, attemptID string, answers map[string][]string) error
-	Submit(ctx context.Context, sc repo.Scope, actorID, attemptID string, answers map[string][]string) (quiz.AttemptView, error)
-	MyAttempts(ctx context.Context, sc repo.Scope, actorID, id string) ([]quiz.AttemptView, error)
-	Results(ctx context.Context, sc repo.Scope, actorID, id string) (quiz.Results, error)
-	ExportResults(ctx context.Context, sc repo.Scope, actorID, id string) (quiz.Results, error)
-	GrantExtra(ctx context.Context, sc repo.Scope, actorID, id, userID, requestID string, extra int, reason string) error
-}
-
-// reader son las consultas sin reglas de negocio que usan los handlers.
-type reader interface {
-	ListUsers(ctx context.Context) ([]repo.User, error)
-	ListWorkspaces(ctx context.Context) ([]repo.Workspace, error)
-	UserAreas(ctx context.Context) ([]repo.UserArea, error)
-	PanelAreas(ctx context.Context) (map[string]*repo.PanelArea, error)
-	WorkspaceByID(ctx context.Context, id string) (repo.Workspace, error)
-	Memberships(ctx context.Context, userID string) ([]repo.Membership, error)
-	MembershipAliases(ctx context.Context, userID string) (map[string][]string, error)
-	MembershipBySlug(ctx context.Context, slug, userID string) (repo.Membership, error)
-	Members(ctx context.Context, s repo.Scope) ([]repo.Member, error)
-	Tree(ctx context.Context, s repo.Scope) ([]repo.PageRef, error)
-	PageBySlug(ctx context.Context, s repo.Scope, slug string) (repo.Page, error)
-	Revisions(ctx context.Context, s repo.Scope, pageID string) ([]repo.Revision, error)
-	RevisionByNumber(ctx context.Context, s repo.Scope, pageID string, n int) (repo.Revision, error)
-	PageTags(ctx context.Context, s repo.Scope, pageID string) ([]string, error)
-	Tags(ctx context.Context, s repo.Scope) ([]repo.TagCount, error)
-	PagesByTag(ctx context.Context, s repo.Scope, tag string) ([]repo.PageRef, error)
-	Backlinks(ctx context.Context, s repo.Scope, pageID string) ([]repo.PageRef, error)
-	PageByAlias(ctx context.Context, s repo.Scope, oldSlug string) (string, error)
-	Search(ctx context.Context, s repo.Scope, q repo.SearchQuery, limit int) ([]repo.SearchHit, error)
-	Snippets(ctx context.Context, s repo.Scope, q repo.SearchQuery, hits []repo.SearchHit) error
-	SearchMeta(ctx context.Context, s repo.Scope, pageIDs []string) (tags, authors map[string][]string, err error)
-	OverduePages(ctx context.Context, s repo.Scope, pageIDs []string) (map[string]bool, error)
-	SuggestTitle(ctx context.Context, s repo.Scope, words []string) (string, error)
-	RecordMiss(ctx context.Context, s repo.Scope, query string) error
-	Misses(ctx context.Context, s repo.Scope) ([]repo.Miss, error)
-	Trash(ctx context.Context, s repo.Scope, actorID string) ([]repo.TrashItem, error)
-	// Inicio del área (§4.17).
-	Announcements(ctx context.Context, s repo.Scope, limit int) ([]repo.Announcement, error)
-	AreaStats(ctx context.Context, s repo.Scope, limit int) (repo.AreaStats, error)
-	Templates(ctx context.Context, s repo.Scope) ([]repo.Template, error)
-	ReviewQueue(ctx context.Context, s repo.Scope, ownerID string, now time.Time) ([]repo.ReviewItem, error)
-	SentProposals(ctx context.Context, authorID, pageID string) ([]repo.SentProposal, error)
-	// Inicio personal (§15, B5): de todas las áreas de quien pregunta.
-	WatchedPages(ctx context.Context, userID string, limit int) ([]repo.WatchedPage, error)
-	OwnReviews(ctx context.Context, userID string, now time.Time) ([]repo.OwnReview, error)
-	PendingReads(ctx context.Context, userID string) ([]repo.PendingRead, error)
-	MyQuizAttempts(ctx context.Context, userID string) ([]repo.MyQuizAttempt, error)
-	ReviewProblems(ctx context.Context, s repo.Scope, now time.Time) ([]repo.ReviewProblem, error)
-	SealedMediaInArea(ctx context.Context, wsID string) ([]repo.SealedMedia, error)
-	SealedWithoutMasterKey(ctx context.Context, wsID string) ([]string, error)
-	TemplateByID(ctx context.Context, s repo.Scope, id string) (repo.Template, error)
-	RecordView(ctx context.Context, s repo.Scope, slug string) error
-	AuditEvents(ctx context.Context, f repo.AuditFilter) ([]repo.AuditEntry, error)
-	AreaAudit(ctx context.Context, s repo.Scope, viewerID string, f repo.AuditFilter) ([]repo.AuditEntry, error)
-	// Salud del contenido (§13.7): lo que pide health.Check.
-	BrokenLinks(ctx context.Context, s repo.Scope) ([]repo.BrokenLink, error)
-	ShadowedAliases(ctx context.Context, s repo.Scope) ([]repo.ShadowedAlias, error)
-	OrphanPages(ctx context.Context, s repo.Scope) ([]string, error)
-	PagesListingChildren(ctx context.Context, s repo.Scope) ([]string, error)
-	MediaRows(ctx context.Context, s repo.Scope, unattachedBefore time.Time) ([]repo.MediaRow, error)
-	PagesWithoutIndex(ctx context.Context, s repo.Scope) ([]string, error)
-	OrphanIndexRows(ctx context.Context) (int, error)
-	Proposals(ctx context.Context, s repo.Scope, f repo.ProposalFilter) ([]repo.Proposal, error)
-	ProposalByID(ctx context.Context, s repo.Scope, id string) (repo.Proposal, error)
-	// El estado de los jobs del sistema: respaldos (§21.2.4) y /readyz (§13.5).
-	JobState(ctx context.Context, name string) (string, error)
-	Gauges(ctx context.Context, now time.Time) (repo.Gauges, error)
-}
-
-// brandingService es la marca de la empresa (SPEC §15.1).
-type brandingService interface {
-	Site(ctx context.Context) (branding.Site, error)
-	Update(ctx context.Context, actorID string, p branding.Patch) (branding.Site, error)
-	Upload(ctx context.Context, actorID, kind string, data []byte) ([]branding.Warning, error)
-	DeleteAsset(ctx context.Context, kind string) error
-	File(ctx context.Context, name string) (repo.SiteAsset, error)
-}
-
-// mailService es el correo (SPEC §12).
-type mailService interface {
-	Settings(ctx context.Context) (mail.Settings, error)
-	Update(ctx context.Context, actorID string, p mail.Patch) (mail.Settings, error)
-	SendTest(ctx context.Context, to repo.User) error
-	Enabled(ctx context.Context) (bool, error)
-}
-
-// notificationService son los avisos y seguir páginas (SPEC §5.3, §12.1).
-type notificationService interface {
-	List(ctx context.Context, userID string) ([]repo.Notification, int, error)
-	Read(ctx context.Context, userID string, ids []string) error
-	PageOpened(ctx context.Context, userID, pageID string) error
-	ProposalOpened(ctx context.Context, userID, proposalID string) error
-	PendingOpened(ctx context.Context, sc repo.Scope, userID string) error
-	Prefs(ctx context.Context, userID string) (repo.NotificationPrefs, error)
-	SetPrefs(ctx context.Context, userID string, p repo.NotificationPrefs) error
-	WatchOf(ctx context.Context, sc repo.Scope, userID string, p repo.Page) (repo.PageWatch, error)
-	Watch(ctx context.Context, sc repo.Scope, userID, slug, mode string) error
-	Unsubscribe(ctx context.Context, token string) error
-}
-
-// draftStore son los borradores del autoguardado (SPEC §4.11), de quien pregunta.
-type draftStore interface {
-	SaveDraft(ctx context.Context, s repo.Scope, userID, slug string, d repo.Draft) error
-	DraftBySlug(ctx context.Context, s repo.Scope, userID, slug string) (repo.Draft, error)
-	NewPageDrafts(ctx context.Context, s repo.Scope, userID string) ([]repo.Draft, error)
-	DeleteDraft(ctx context.Context, s repo.Scope, userID, slug string) error
-}
-
-// auditLog registra lo que hace una persona que no pasa por un servicio de dominio: leer y
-// exportar (§11.2: siempre después de que salió bien).
-type auditLog interface {
-	Record(ctx context.Context, e audit.Event)
-}
-
-type readiness interface {
-	Ready(ctx context.Context) error
-}
-
+// Deps son los servicios de dominio que usan los handlers, con su tipo concreto: cada uno tiene
+// una sola implementación y los tests arman los reales, así que una interfaz aquí no separaba
+// nada (ADR-0008, revisión KQ-01).
 type Deps struct {
-	Auth       authService
-	Workspaces workspaceService
-	Wiki       wikiService
-	Proposals  proposalService
-	Shares     shareService
-	Sealed     sealedService
-	Media      mediaService
-	Branding   brandingService
-	Mail       mailService
-	LDAP       ldapService
-	Notify     notificationService
-	Drafts     draftStore
-	Personal   personalService
-	Reading    readingService
-	Quizzes    quizService
+	Auth       *auth.Service
+	Workspaces *workspace.Service
+	Wiki       *wiki.Service
+	Proposals  *proposals.Service
+	Shares     *shares.Service
+	Sealed     *sealed.Service
+	Media      *media.Service
+	Branding   *branding.Service
+	Mail       *mail.Service
+	LDAP       *ldap.Service
+	Notify     *notify.Service
+	Drafts     *repo.Repo
+	Personal   *personal.Service
+	Reading    *reading.Service
+	Quizzes    *quiz.Service
 	// Offboarding es la baja de usuarios y el superadmin desde el panel (§8.4, B15).
-	Offboarding offboardingService
+	Offboarding *offboarding.Service
 	// AccessReview es la revisión periódica de accesos (§21.2.7).
-	AccessReview accessReviewService
+	AccessReview *accessreview.Service
 	// Lifecycle es el ciclo de vida de un área (§3.5).
-	Lifecycle lifecycleService
+	Lifecycle *workspace.Lifecycle
 	// Transfer es el traslado de páginas entre áreas (§4.13).
-	Transfer transferService
+	Transfer *transfer.Service
 	// AreaIO exporta e importa un área como Markdown (§13.8).
-	AreaIO areaIOService
+	AreaIO *areaio.Service
 	// Backups es Administración → Respaldos (§13.3, F8-B).
-	Backups backupsService
+	Backups *backups.Service
 	// Metrics es /metrics (§13.5); nil si metrics.allow_cidrs está vacío.
 	Metrics *metrics.Collector
 	// RenderCache guarda el HTML de las páginas (§13.4, B11); nil, sin caché.
@@ -381,9 +87,9 @@ type Deps struct {
 	// Clock compara la hora con time.ntp_server (§21.2.5); sin servidor no hace nada.
 	Clock    *health.Clock
 	Presence *presence.Hub
-	Audit    auditLog
-	Read     reader
-	DB       readiness
+	Audit    *audit.Recorder
+	Read     *repo.Repo
+	DB       *database.DB
 	UI       fs.FS // contenido de ui/dist
 	BaseURL  *url.URL
 	// TrashRetention dice cuándo se purga lo que está en la papelera (SPEC §4.5).
@@ -452,6 +158,7 @@ func New(d Deps) http.Handler {
 			r.Get("/auth/me", a.me)
 			r.Post("/auth/reauth", a.reauth)
 			r.Patch("/me", a.setPreferences)
+			r.Post("/me/terms", a.acceptTerms)
 			a.profileRoutes(r)
 			a.totpRoutes(r)
 			a.passkeyRoutes(r)
@@ -483,6 +190,12 @@ func (a api) readyz(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	out := map[string]any{"status": "ok"}
+	// El detalle (errores de respaldo con rutas y buckets, estado del directorio) es para el
+	// monitoreo, igual que /metrics: afuera de metrics.allow_cidrs solo el estado (revisión KW-06).
+	if a.Metrics == nil || !a.Metrics.Allowed(clientIP(r)) {
+		a.json(w, http.StatusOK, out)
+		return
+	}
 	if st := a.LDAP.Status(r.Context(), false); st.Enabled {
 		st.DebugUntil = nil // es del panel
 		out["ldap"] = st
@@ -541,10 +254,7 @@ func (a api) index(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	raw := make([]byte, 16)
-	if _, err := rand.Read(raw); err != nil {
-		a.fail(w, r, err)
-		return
-	}
+	rand.Read(raw) // desde Go 1.24 nunca falla: sin aleatoriedad, el programa se detiene
 	nonce := base64.RawStdEncoding.EncodeToString(raw)
 	site, err := a.Branding.Site(r.Context())
 	if err != nil {
@@ -730,6 +440,10 @@ func (a api) fail(w http.ResponseWriter, r *http.Request, err error) {
 	if errors.Is(err, repo.ErrNotFound) {
 		a.notFound(w, r)
 		return
+	}
+	if errors.Is(err, crypto.ErrBusy) {
+		// Sin Retry-After el cliente reintenta enseguida y vuelve a llenar la cola (revisión KW-08).
+		w.Header().Set("Retry-After", "5")
 	}
 	for e, status := range domainErrors {
 		if errors.Is(err, e) {

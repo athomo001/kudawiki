@@ -615,6 +615,7 @@
               {#if userReport.warnings.includes('guid_from_dn')}<p class="muted">{t('ldap.code.guid_from_dn')}</p>{/if}
               {#if userReport.warnings.includes('no_mapped_group')}<p class="error">{t('ldap.code.no_mapped_group')}</p>{/if}
               {#if userReport.warnings.includes('no_group_base')}<p class="muted">{t('ldap.code.no_group_base')}</p>{/if}
+              {#if userReport.warnings.includes('tokengroups_denied')}<p class="error">{t('ldap.code.tokengroups_denied')}</p>{/if}
             {/if}
             <p class="muted"><small>{t('ldap.user_filter_used')} <code>{userReport.filter}</code> · {userReport.url}</small></p>
           </div>

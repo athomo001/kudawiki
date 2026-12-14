@@ -17,6 +17,7 @@ Cómo vamos y qué viene. El detalle de cada función está en [spec/SPEC.md](sp
 | [F8](#f8--endurecimiento-y-v10-m7) | Endurecimiento y v1.0 (M7) | **v1.0** lista para producción | ✅ (la etiqueta sale sola con el próximo push) |
 | [F8-B](#f8-b-faltantes) | Faltantes antes de v1.0 | Respaldos y borrar todo en el panel, modos de color, Mi perfil, borrar y descargar respaldos | ✅ |
 | [F9](#f9-hardening) | Hardening | SOC 2, ISO 27701, ISO 27001 | ⚪ |
+| [F9-B](#f9-b--sso-oidc-y-saml-20) | SSO: OIDC y SAML 2.0 | Entrar con Entra ID, Google, Okta, Keycloak o ADFS, con grupos a áreas como el directorio | ⚪ |
 | [F10](#f10--post-implementacion) | Después de v1.0 | Comentarios, PDF, MCP… | ⚪ |
 
 Cada fase termina cuando se cumple su **criterio de salida**, no cuando se acaba la lista. Lo que no alcance pasa a la fase siguiente y se anota en el CHANGELOG.
@@ -218,6 +219,9 @@ Pedidos del dueño para antes de v1.0. Decisiones del 2026-11-03: el superadmin 
 - [x] Borrar respaldos para que no se llene el disco *(F8-B.6, decisión del dueño del 2026-11-03: de los "Antes de actualizar" quedan los 3 últimos, y cada respaldo de la lista tiene *Borrar*, con reautenticación; el último probado y los de antes de borrar todo no se borran. SPEC §13.3)*
 - [x] Descargar un respaldo desde el panel *(F8-B.7, decisión del dueño del 2026-11-03: tal cual, sin cifrar, con reautenticación, sin cache y en la auditoría; la pantalla advierte que trae todo el contenido. SPEC §13.3)*
 
+- [x] Corregir los hallazgos de la revisión de código del 2026-12-14 *(`spec/revision-codigo-2026-12-14.md`: seguridad KW-01 a KW-10, directorio KL-01 a KL-05, calidad KQ-01 a KQ-09, interfaz KU-01 a KU-08 y cumplimiento KC-01, KC-02, KC-04 y KC-05, con las decisiones del dueño del mismo día. Quedan sin cambios, por decisión del dueño, KU-09 y KC-03)*
+- [x] Condiciones de uso con aceptación registrada *(§8.8, revisión KC-04, 2026-12-14)*
+
 **Criterio de salida:** los pedidos de arriba construidos y probados (Go, contención, Chrome), con la documentación al día.
 
 **Cumplido el 2026-11-03.** `go test ./...`, `svelte-check`, E2E 32/32 (con accesibilidad en las pantallas nuevas de Mi perfil y Respaldos) y Chrome (Respaldos 18/18, Mi perfil 18/18, borrar respaldos 9/9, descargar 7/7).
@@ -225,6 +229,20 @@ Pedidos del dueño para antes de v1.0. Decisiones del 2026-11-03: el superadmin 
 ## F9 hardening
 - [X] proceso de hardening basandote en soc2 , iso27701, iso 27001 *(análisis de brechas del 2026-11-03 en [docs/seguridad/brechas-f9.md](docs/seguridad/brechas-f9.md): lo hecho, lo que falta y siete pasos propuestos con su criterio de salida, que esperan la aprobación del dueño)*
 
+
+## F9-B — SSO: OIDC y SAML 2.0
+
+Decisión del dueño del 2026-12-14 (SPEC §8.7, ADR-0014): estaba fuera de v1 (§1.2).
+
+- [ ] Elegir la librería de SAML (§8.7.5) con `supply-chain-risk-auditor` y dejarla en el SPEC.
+- [ ] Configuración (`auth.oidc.*`, `auth.saml.*`, archivo y panel, secretos cifrados) y presets de OIDC: Entra ID, Google Workspace, Okta, Keycloak, Auth0, GitLab, Authentik.
+- [ ] Login OIDC (PKCE, `state`, `nonce`, JWKS) y SAML iniciado por la wiki (aserción firmada, `InResponseTo`, sin repetición).
+- [ ] Alta al primer ingreso, conflicto de correo, vincular cuentas y reglas de grupos a áreas al entrar (§8.7.3).
+- [ ] Reautenticación con el proveedor y segundo factor del proveedor (§8.7.4).
+- [ ] Panel: *Inicio de sesión único (SSO)* con *Probar* y *Probar el inicio*; botones en el login; ES y EN.
+- [ ] Rutas nuevas en la matriz de contención, fuzzing de la respuesta SAML, integración con Keycloak en contenedores.
+
+**Criterio de salida**: con Keycloak en contenedores, una persona entra por OIDC y otra por SAML, reciben sus áreas por grupo, quien no tiene grupo no entra, una aserción repetida o sin firma se rechaza, y la cuenta de emergencia entra con el proveedor caído. Entra ID y Google probados a mano.
 
 ## F10  post implementacion
 

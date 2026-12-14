@@ -212,12 +212,6 @@ func (c Config) DBPath() string     { return filepath.Join(c.DataDir, "data", "w
 func (c Config) StorageDir() string { return filepath.Join(c.DataDir, "storage") }
 func (c Config) BackupDir() string  { return filepath.Join(c.DataDir, "backups") }
 
-// BackupAt es la hora y el minuto del respaldo diario (ya validados).
-func (c Config) BackupAt() (hour, minute int) {
-	t, _ := time.Parse("15:04", c.Backup.Time)
-	return t.Hour(), t.Minute()
-}
-
 // ResetTTL e InviteTTL son cuánto valen los enlaces de §8.5 (ya validados).
 func (c Config) ResetTTL() time.Duration {
 	d, _ := time.ParseDuration(c.Auth.Local.ResetTTL)
@@ -458,42 +452,12 @@ func Load(path string) (Config, error) {
 		}
 		c.Upload.MaxBytes = n
 	}
-	if v, ok := os.LookupEnv("KUDAWIKI_TRASH_RETENTION_DAYS"); ok {
-		n, err := strconv.Atoi(v)
-		if err != nil {
-			return Config{}, fmt.Errorf("KUDAWIKI_TRASH_RETENTION_DAYS: %w", err)
-		}
-		c.Trash.RetentionDays = n
-	}
-	if v, ok := os.LookupEnv("KUDAWIKI_WORKSPACES_DELETE_GRACE_DAYS"); ok {
-		n, err := strconv.Atoi(v)
-		if err != nil {
-			return Config{}, fmt.Errorf("KUDAWIKI_WORKSPACES_DELETE_GRACE_DAYS: %w", err)
-		}
-		c.Workspaces.DeleteGraceDays = n
-	}
-	if v, ok := os.LookupEnv("KUDAWIKI_ACCESS_REVIEW_INTERVAL_DAYS"); ok {
-		n, err := strconv.Atoi(v)
-		if err != nil {
-			return Config{}, fmt.Errorf("KUDAWIKI_ACCESS_REVIEW_INTERVAL_DAYS: %w", err)
-		}
-		c.AccessReview.IntervalDays = n
-	}
-	if v, ok := os.LookupEnv("KUDAWIKI_APPROVAL_REMIND_AFTER_DAYS"); ok {
-		n, err := strconv.Atoi(v)
-		if err != nil {
-			return Config{}, fmt.Errorf("KUDAWIKI_APPROVAL_REMIND_AFTER_DAYS: %w", err)
-		}
-		c.Approval.RemindAfterDays = n
-	}
-	if v, ok := os.LookupEnv("KUDAWIKI_AUDIT_RETENTION_DAYS"); ok {
-		n, err := strconv.Atoi(v)
-		if err != nil {
-			return Config{}, fmt.Errorf("KUDAWIKI_AUDIT_RETENTION_DAYS: %w", err)
-		}
-		c.Audit.RetentionDays = n
-	}
 	for env, dst := range map[string]*int{
+		"KUDAWIKI_TRASH_RETENTION_DAYS":          &c.Trash.RetentionDays,
+		"KUDAWIKI_WORKSPACES_DELETE_GRACE_DAYS":  &c.Workspaces.DeleteGraceDays,
+		"KUDAWIKI_ACCESS_REVIEW_INTERVAL_DAYS":   &c.AccessReview.IntervalDays,
+		"KUDAWIKI_APPROVAL_REMIND_AFTER_DAYS":    &c.Approval.RemindAfterDays,
+		"KUDAWIKI_AUDIT_RETENTION_DAYS":          &c.Audit.RetentionDays,
 		"KUDAWIKI_AUDIT_PSEUDONYMIZE_AFTER_DAYS": &c.Audit.PseudonymizeAfterDays,
 		"KUDAWIKI_OFFBOARDING_GRACE_DAYS":        &c.Offboarding.GraceDays,
 		"KUDAWIKI_QUIZZES_RETENTION_DAYS":        &c.Quizzes.RetentionDays,

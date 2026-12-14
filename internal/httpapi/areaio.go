@@ -2,7 +2,6 @@ package httpapi
 
 import (
 	"archive/zip"
-	"context"
 	"errors"
 	"io"
 	"net/http"
@@ -13,12 +12,6 @@ import (
 	"github.com/athomo001/kudawiki/internal/areaio"
 	"github.com/athomo001/kudawiki/internal/repo"
 )
-
-// areaIOService es exportar e importar un área como Markdown (§13.8).
-type areaIOService interface {
-	Export(ctx context.Context, sc repo.Scope, area repo.Workspace, w io.Writer) error
-	Import(ctx context.Context, t areaio.Target, zr *zip.Reader, dryRun bool) (areaio.Report, error)
-}
 
 // maxImportBytes es el ZIP más grande que se recibe: un área con años de archivos cabe; un
 // abuso que llene el disco, no.

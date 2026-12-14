@@ -23,6 +23,7 @@ import (
 
 	"github.com/athomo001/kudawiki/internal/audit"
 	"github.com/athomo001/kudawiki/internal/crypto"
+	"github.com/athomo001/kudawiki/internal/ratelimit"
 	"github.com/athomo001/kudawiki/internal/repo"
 )
 
@@ -118,7 +119,10 @@ var Flavors = map[string]Defaults{
 		LoginAttrs:     []string{"sAMAccountName", "userPrincipalName", "mail"},
 		Attrs:          Attrs{Email: "mail", Name: "displayName", GUID: "objectGUID", Photo: "thumbnailPhoto"},
 		DisabledFilter: "(userAccountControl:1.2.840.113556.1.4.803:=2)", // bit 0x2, cuenta deshabilitada
-		GroupFilter:    "(objectClass=group)",                            // en AD los grupos salen de tokenGroups
+		// Solo grupos de seguridad (bit 0x80000000 de groupType): tokenGroups, de donde el login saca
+		// los grupos, no trae los de distribución. Mapear una lista de correo daba el área en la
+		// sincronización y la quitaba en el login (revisión KL-02).
+		GroupFilter: "(&(objectClass=group)(groupType:1.2.840.113556.1.4.803:=2147483648))",
 	},
 	"openldap": {
 		UserFilter:        "(objectClass=inetOrgPerson)",
@@ -414,6 +418,8 @@ type Service struct {
 	st   status
 	// syncing: una sincronización a la vez en este proceso.
 	syncing sync.Mutex
+	// binds cuenta las contraseñas probadas contra cada persona del directorio (§8.6.2).
+	binds *ratelimit.Window
 }
 
 // NewService arma el servicio con lo que viene del archivo, ya validado: un error ahí detiene
@@ -425,7 +431,8 @@ func NewService(s store, m areaMembers, rec *audit.Recorder, masterKey crypto.Ma
 		errors.As(err, &fe)
 		return nil, errors.New("auth.ldap." + fe.Field + " in the configuration file is not valid")
 	}
-	svc := &Service{store: s, members: m, audit: rec, key: masterKey, fixed: fixed, locked: []string{}, now: now, log: log}
+	svc := &Service{store: s, members: m, audit: rec, key: masterKey, fixed: fixed, locked: []string{}, now: now, log: log,
+		binds: ratelimit.NewWindow(now)}
 	if hasPassword {
 		svc.fixedPassword = &password
 		svc.locked = append(svc.locked, "bind_password")

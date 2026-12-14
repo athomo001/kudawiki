@@ -8,7 +8,7 @@
   // todas y lo que no es de ningún área. Qué entra lo decide el servidor.
   let { endpoint, context, global = false }: { endpoint: string; context: string; global?: boolean } = $props();
 
-  type Problem = { check: string; severity: 'error' | 'warning'; area?: string; page?: string; detail?: string };
+  type Problem = { check: string; severity: 'error' | 'warning'; area?: string; area_name?: string; page?: string; detail?: string };
   // El estado de los respaldos, solo en la vista del superadmin (§21.2.4).
   type JobRun = { at: string; file?: string; source?: 'local' | 'remote' | 'cli'; ok: boolean; error?: string };
   type Backups = { daily?: JobRun; upload?: JobRun; verify?: JobRun };
@@ -83,7 +83,7 @@
           <tr>
             <td><span class={`sev sev-${p.severity}`}>{t(`health.sev_${p.severity}`)}</span></td>
             <td>{label(p.check)}{#if p.detail && !p.page}<br /><small class="muted">{p.detail}</small>{/if}</td>
-            {#if global}<td>{p.area ?? '—'}</td>{/if}
+            {#if global}<td>{p.area_name ?? p.area ?? '—'}</td>{/if}
             <td>
               {#if p.check.startsWith('proposals.') && p.area}
                 <!-- Detail es el id: se corrige en la propuesta, y su página puede no existir todavía. -->

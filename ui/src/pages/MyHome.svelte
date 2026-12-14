@@ -31,24 +31,35 @@
       areas.map((a) =>
         api<Proposal[]>('GET', `/w/${a.slug}/proposals?view=${view}`)
           .then((ps) => ps.map((p) => ({ ...p, area: { slug: a.slug, name: a.name } })))
-          .catch(() => [] as AreaProposal[]),
+          .catch(() => {
+            failed = true;
+            return [] as AreaProposal[];
+          }),
       ),
     );
     return lists.flat().sort((a, b) => b.created_at.localeCompare(a.created_at));
   }
 
+  // Una lista que no cargó no es una lista vacía: sin esto el inicio decía "No tienes nada
+  // pendiente" con una lectura por confirmar (revisión KQ-08).
+  let failed = $state(false);
+  const fail = () => {
+    failed = true;
+  };
+
   $effect(() => {
     loaded = false;
+    failed = false;
     const admin = me.workspaces.filter((a) => a.role === 'admin');
     Promise.all([
       proposals('pending', admin).then((ps) => (toApprove = ps)),
       // Las propias que siguen abiertas: las que esperan y las devueltas para corregir.
       proposals('mine', me.workspaces.filter(canWrite)).then((ps) => (mine = ps.filter((p) => p.status === 'pending' || p.status === 'rejected'))),
-      api<OwnReview[]>('GET', '/me/review-queue').then((r) => (reviews = r)).catch(() => {}),
-      api<PendingRead[]>('GET', '/me/read-requests').then((r) => (reads = r)).catch(() => {}),
-      api<MyAttempt[]>('GET', '/me/quizzes').then((a) => (attempts = a)).catch(() => {}),
-      api<Watched[]>('GET', '/me/watching').then((w) => (watching = w)).catch(() => {}),
-      api<MySealed[]>('GET', '/me/sealed').then((s) => (sealed = s)).catch(() => {}),
+      api<OwnReview[]>('GET', '/me/review-queue').then((r) => (reviews = r)).catch(fail),
+      api<PendingRead[]>('GET', '/me/read-requests').then((r) => (reads = r)).catch(fail),
+      api<MyAttempt[]>('GET', '/me/quizzes').then((a) => (attempts = a)).catch(fail),
+      api<Watched[]>('GET', '/me/watching').then((w) => (watching = w)).catch(fail),
+      api<MySealed[]>('GET', '/me/sealed').then((s) => (sealed = s)).catch(fail),
     ]).finally(() => (loaded = true));
   });
 
@@ -174,6 +185,8 @@
   {/if}
 </section>
 
-{#if loaded && !reads.length && !toApprove.length && !mine.length && !reviews.length}
+{#if failed}
+  <p class="error" role="alert">{t('me.load_failed')}</p>
+{:else if loaded && !reads.length && !toApprove.length && !mine.length && !reviews.length}
   <p class="muted">{t('me.nothing_pending')}</p>
 {/if}

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"strings"
 	"testing"
 	"time"
 
@@ -30,6 +31,10 @@ func TestCreateValidatesSlug(t *testing.T) {
 	}
 	if _, err := s.Create(ctx, "ti", "Otra"); !errors.Is(err, ErrSlugTaken) {
 		t.Errorf("duplicate slug: %v", err)
+	}
+	// El nombre va en la auditoría y en sus exportaciones: tiene el tope del campo (KW-10).
+	if _, err := s.Create(ctx, "largo", strings.Repeat("ñ", maxName+1)); !errors.Is(err, ErrInvalidArea) {
+		t.Errorf("long name: %v", err)
 	}
 }
 

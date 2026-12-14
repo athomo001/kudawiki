@@ -72,7 +72,7 @@ func TestRenderStripsXSS(t *testing.T) {
 func TestRenderFeatures(t *testing.T) {
 	out, toc := render(t, "# Titulo\n\n## VPN\n\n- [x] hecho\n\n| a | b |\n|---|---|\n| 1 | 2 |\n\n```go\nfunc main() {}\n```\n", Options{})
 	// La tarea va dentro de un <label> con su texto: así la casilla tiene nombre (F8.15).
-	for _, want := range []string{`<h2 id="vpn">VPN</h2>`, `<li><label><input checked="" disabled="" type="checkbox"> hecho</label></li>`, "<table>", `class="chroma"`} {
+	for _, want := range []string{`<h2 id="h-vpn">VPN</h2>`, `<li><label><input checked="" disabled="" type="checkbox"> hecho</label></li>`, "<table>", `class="chroma"`} {
 		if !strings.Contains(out, want) {
 			t.Errorf("missing %q in %s", want, out)
 		}
@@ -135,7 +135,7 @@ func TestRenderSourceLines(t *testing.T) {
 		`<p data-line="13">adentro`,
 		`<table data-line="16">`,
 		`<tr data-line="18">`,
-		`<h2 id="fin" data-line="24">`,
+		`<h2 id="h-fin" data-line="24">`,
 	} {
 		if !strings.Contains(out, want) {
 			t.Errorf("missing %s in:\n%s", want, out)
@@ -261,5 +261,20 @@ func TestRenderLinksAsText(t *testing.T) {
 		if strings.Contains(out, bad) {
 			t.Errorf("%q in %s", bad, out)
 		}
+	}
+}
+
+// El autor elige el id con el texto del título: en el HTML lleva prefijo para no chocar con un id
+// de la interfaz; el índice da el ancla sin él, que es la de la URL (revisión KW-07).
+func TestHeadingIDsArePrefixed(t *testing.T) {
+	html, toc, err := Render("## ptab-approve", Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(html, `<h2 id="h-ptab-approve">`) || strings.Contains(html, `id="ptab-approve"`) {
+		t.Errorf("html = %s", html)
+	}
+	if len(toc) != 1 || toc[0].ID != "ptab-approve" {
+		t.Errorf("toc = %+v", toc)
 	}
 }

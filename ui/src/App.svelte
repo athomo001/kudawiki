@@ -7,6 +7,7 @@
   import TopBar from './components/TopBar.svelte';
   import ReauthDialog from './components/ReauthDialog.svelte';
   import Login from './Login.svelte';
+  import Terms from './pages/Terms.svelte';
   import MfaSetup from './pages/MfaSetup.svelte';
   import Home from './pages/Home.svelte';
   import MyHome from './pages/MyHome.svelte';
@@ -72,6 +73,13 @@
     try {
       await api('POST', '/auth/logout');
       me = null;
+      // En un equipo compartido, el slug del área se leería en las herramientas del navegador
+      // (§17, revisión KC-05).
+      try {
+        localStorage.removeItem(LAST_AREA_KEY);
+      } catch {
+        // sin almacenamiento: no había nada guardado
+      }
     } catch (e) {
       error = errorText(codeOf(e));
     }
@@ -181,8 +189,15 @@
   {#if me?.mfa_setup_required}
     <MfaSetup email={me.email} ondone={loadMe} onlogout={logout} />
     <SiteFooter />
+  {:else if me?.terms}
+    <Terms terms={me.terms} ondone={loadMe} onlogout={logout} />
+    <SiteFooter />
   {:else if me}
-    {#if !editing}<TopBar {me} {area} {avatarRev} onprefs={savePrefs} onlogout={logout} />{/if}
+    <!-- Primer elemento con Tab: saltea la barra y el menú (WCAG 2.4.1, revisión KC-01). -->
+    {#if !editing}
+      <a class="skip-link" href="#contenido">{t('nav.skip_to_content')}</a>
+      <TopBar {me} {area} {avatarRev} onprefs={savePrefs} onlogout={logout} />
+    {/if}
     {#if error}<p class="error banner" role="alert">{error}</p>{/if}
     {#if area}
       <Area
@@ -199,7 +214,7 @@
       {@const supervision = `${t('nav.admin')} · ${t('admin.group_supervision')}`}
       <div class="area">
         <AdminNav />
-        <main class="area-main">
+        <main id="contenido" tabindex="-1" class="area-main">
           <div class="view admin-view">
             {#if route.path === '/admin' || route.path === '/admin/users'}
               <People selfId={me.id} />
@@ -238,7 +253,7 @@
     {:else if profile}
       <div class="area">
         <ProfileNav {me} {avatarRev} />
-        <main class="area-main">
+        <main id="contenido" tabindex="-1" class="area-main">
           <div class="view admin-view">
             {#if route.path === '/me/profile'}
               <ProfileAccount {me} {avatarRev} onchanged={profileChanged} />
@@ -260,7 +275,7 @@
         </main>
       </div>
     {:else}
-      <main class="view">
+      <main id="contenido" tabindex="-1" class="view">
         {#if route.path === '/'}
           {#if !me.workspaces.length}<Home {me} />{/if}
         {:else if route.path === '/me'}

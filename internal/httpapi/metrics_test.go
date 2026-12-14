@@ -31,11 +31,19 @@ func TestMetricsAndReadyz(t *testing.T) {
 	if w := get("203.0.113.5:4000"); w.Code != http.StatusNotFound {
 		t.Errorf("outside the allowed networks: %d", w.Code)
 	}
-	r := httptest.NewRequest("GET", "/readyz", nil)
-	rw := httptest.NewRecorder()
-	f.h.ServeHTTP(rw, r)
-	if rw.Code != http.StatusOK || !strings.Contains(rw.Body.String(), `"backups"`) || !strings.Contains(rw.Body.String(), `"email"`) {
-		t.Errorf("readyz: %d %s", rw.Code, rw.Body)
+	ready := func(remote string) *httptest.ResponseRecorder {
+		r := httptest.NewRequest("GET", "/readyz", nil)
+		r.RemoteAddr = remote
+		w := httptest.NewRecorder()
+		f.h.ServeHTTP(w, r)
+		return w
+	}
+	if rw := ready("192.0.2.7:4000"); rw.Code != http.StatusOK || !strings.Contains(rw.Body.String(), `"backups"`) || !strings.Contains(rw.Body.String(), `"email"`) {
+		t.Errorf("readyz from monitoring: %d %s", rw.Code, rw.Body)
+	}
+	// Desde afuera, solo el estado: los errores de respaldo pueden traer rutas y buckets (KW-06).
+	if rw := ready("203.0.113.5:4000"); rw.Code != http.StatusOK || strings.TrimSpace(rw.Body.String()) != `{"status":"ok"}` {
+		t.Errorf("readyz from outside: %d %s", rw.Code, rw.Body)
 	}
 }
 

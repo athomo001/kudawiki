@@ -23,9 +23,7 @@ func Split(secret []byte, shares, threshold int) ([][]byte, error) {
 	// Un polinomio de grado threshold-1 por byte: el término libre es el byte de la llave y los
 	// demás coeficientes son aleatorios.
 	coeffs := make([]byte, len(secret)*(threshold-1))
-	if _, err := rand.Read(coeffs); err != nil {
-		return nil, err
-	}
+	rand.Read(coeffs) // desde Go 1.24 nunca falla: sin aleatoriedad, el programa se detiene
 	return split(secret, shares, threshold, coeffs), nil
 }
 

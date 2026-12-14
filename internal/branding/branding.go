@@ -31,6 +31,7 @@ const (
 	maxTitle        = 40
 	maxCompany      = 80
 	maxLoginMessage = 500
+	maxTerms        = 5000
 )
 
 // Settings es la marca vigente.
@@ -41,6 +42,7 @@ type Settings struct {
 	ColorHeader   string `json:"color_header"`
 	ColorSidebar  string `json:"color_sidebar"` // vacío: el principal
 	LoginMessage  string `json:"login_message"`
+	Terms         string `json:"terms"` // condiciones de uso (§8.8); vacío, no se piden
 	ShowPoweredBy bool   `json:"show_powered_by"`
 }
 
@@ -56,6 +58,7 @@ type Patch struct {
 	ColorHeader   *string `json:"color_header"`
 	ColorSidebar  *string `json:"color_sidebar"`
 	LoginMessage  *string `json:"login_message"`
+	Terms         *string `json:"terms"`
 	ShowPoweredBy *bool   `json:"show_powered_by"`
 }
 
@@ -77,6 +80,7 @@ var fields = []field{
 	{"branding.color_header", func(p *Patch) any { return p.ColorHeader }, str(func(s *Settings) *string { return &s.ColorHeader })},
 	{"branding.color_sidebar", func(p *Patch) any { return p.ColorSidebar }, str(func(s *Settings) *string { return &s.ColorSidebar })},
 	{"branding.login_message", func(p *Patch) any { return p.LoginMessage }, str(func(s *Settings) *string { return &s.LoginMessage })},
+	{"branding.terms", func(p *Patch) any { return p.Terms }, str(func(s *Settings) *string { return &s.Terms })},
 	{"branding.show_powered_by", func(p *Patch) any { return p.ShowPoweredBy },
 		func(s *Settings, raw json.RawMessage) error { return json.Unmarshal(raw, &s.ShowPoweredBy) }},
 }
@@ -115,11 +119,12 @@ func validate(key, v string) (string, error) {
 	if v == "" {
 		return "", nil
 	}
-	limit := map[string]int{"branding.title": maxTitle, "branding.company": maxCompany, "branding.login_message": maxLoginMessage}
+	limit := map[string]int{"branding.title": maxTitle, "branding.company": maxCompany, "branding.login_message": maxLoginMessage, "branding.terms": maxTerms}
+	multiline := key == "branding.login_message" || key == "branding.terms"
 	if n, ok := limit[key]; ok {
-		// Texto plano de una línea (salvo el mensaje del login): sin caracteres de control.
+		// Texto plano de una línea (salvo el mensaje del login y las condiciones): sin caracteres de control.
 		for _, r := range v {
-			if r < 0x20 && (key != "branding.login_message" || r != '\n') {
+			if r < 0x20 && (!multiline || r != '\n') {
 				return "", ErrInvalid
 			}
 		}
@@ -347,4 +352,18 @@ func (s *Service) File(ctx context.Context, name string) (repo.SiteAsset, error)
 		return s.store.SiteAsset(ctx, "logo", f[1])
 	}
 	return a, err
+}
+
+// Terms son las condiciones de uso vigentes y su versión, un hash corto del texto: cambiar el
+// texto vuelve a pedir la aceptación a todos (§8.8, revisión KC-04). Sin texto, rev es "".
+func (s *Service) Terms(ctx context.Context) (text, rev string, err error) {
+	rows, err := s.store.SiteSettings(ctx, "branding.terms")
+	if err != nil || rows["branding.terms"] == "" {
+		return "", "", err
+	}
+	if err := json.Unmarshal([]byte(rows["branding.terms"]), &text); err != nil {
+		return "", "", err
+	}
+	sum := sha256.Sum256([]byte(text))
+	return text, hex.EncodeToString(sum[:6]), nil
 }

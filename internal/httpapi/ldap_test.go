@@ -129,7 +129,7 @@ func TestLDAPMappings(t *testing.T) {
 		d.Add(ldaptest.Entry{DN: dn, Attrs: map[string][]string{"objectClass": {"container"}}}, "")
 	}
 	d.Add(ldaptest.Entry{DN: "CN=svc,DC=acme,DC=cl", Attrs: map[string][]string{"objectClass": {"user"}}}, "clave-svc")
-	d.Add(ldaptest.Entry{DN: "CN=GG-Wiki-TI,OU=Grupos,DC=acme,DC=cl", Attrs: map[string][]string{"objectClass": {"group"},
+	d.Add(ldaptest.Entry{DN: "CN=GG-Wiki-TI,OU=Grupos,DC=acme,DC=cl", Attrs: map[string][]string{"objectClass": {"group"}, "groupType": {"-2147483646"}, // grupo de seguridad (KL-02)
 		"cn": {"GG-Wiki-TI"}, "objectGUID": {"0123456789abcdef"}, "objectSid": {"\x01\x01\x00\x00\x00\x00\x00\x05\x20\x02\x00\x00"}}}, "")
 	d.Add(ldaptest.Entry{DN: "CN=Ana,DC=acme,DC=cl", Attrs: map[string][]string{"objectClass": {"user"}, "objectCategory": {"person"},
 		"sAMAccountName": {"ana"}, "userAccountControl": {"512"}, "memberOf": {"CN=GG-Wiki-TI,OU=Grupos,DC=acme,DC=cl"}}}, "")

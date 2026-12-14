@@ -194,10 +194,10 @@
   run();
   api<{ enabled: boolean }>('GET', '/admin/smtp')
     .then((s) => (mailOn = s.enabled))
-    .catch(() => {});
+    .catch(() => {}); // ignorado: solo muestra u oculta una opción: el servidor la valida
   api<{ enabled: boolean }>('GET', '/admin/ldap/status')
     .then((s) => (ldapOn = s.enabled))
-    .catch(() => {});
+    .catch(() => {}); // ignorado: solo muestra u oculta una opción: el servidor la valida
 </script>
 
 <PageHead context={`${t('nav.admin')} · ${t('admin.group_access')}`} title={t('admin.people')} description={t('admin.people_desc')}>
@@ -264,28 +264,28 @@
           <td class="row-actions">
             <Dropdown label={t('admin.actions_for', { name: u.full_name })} class="icon-btn" align="end" closeOnSelect>
               {#snippet trigger()}<Icon name="more" />{/snippet}
-              <ul class="menu" role="menu">
+              <ul class="menu">
                 {#if u.offboarded_at}
-                  <li><button type="button" class="menu-item" role="menuitem" disabled={busy} onclick={() => reactivate(u)}>{t('admin.reactivate')}</button></li>
+                  <li><button type="button" class="menu-item" disabled={busy} onclick={() => reactivate(u)}>{t('admin.reactivate')}</button></li>
                 {:else if u.offboarding_at}
                   <!-- Durante la gracia nada se perdió todavía: su espacio personal sigue ahí. -->
-                  <li><a role="menuitem" href={`/w/~${u.id.toLowerCase()}`}>{t('admin.personal_audit')}</a></li>
-                  <li><button type="button" class="menu-item" role="menuitem" disabled={busy} onclick={() => reactivate(u)}>{t('admin.reactivate')}</button></li>
+                  <li><a href={`/w/~${u.id.toLowerCase()}`}>{t('admin.personal_audit')}</a></li>
+                  <li><button type="button" class="menu-item" disabled={busy} onclick={() => reactivate(u)}>{t('admin.reactivate')}</button></li>
                   <li>
-                    <button type="button" class="menu-item danger" role="menuitem" disabled={busy} onclick={() => confirm(() => ((offboarding = u), (confirmingOffboard = true)))}
+                    <button type="button" class="menu-item danger" disabled={busy} onclick={() => confirm(() => ((offboarding = u), (confirmingOffboard = true)))}
                       >{t('admin.offboard_complete_now')}</button
                     >
                   </li>
                 {:else if u.invited}
-                  <li><button type="button" class="menu-item" role="menuitem" disabled={busy} onclick={() => resend(u)}>{t('admin.invite_resend')}</button></li>
+                  <li><button type="button" class="menu-item" disabled={busy} onclick={() => resend(u)}>{t('admin.invite_resend')}</button></li>
                 {:else}
                   <li class="menu-label">{t('admin.menu_access')}</li>
                   <!-- La contraseña de una cuenta del directorio se cambia en el directorio (§8.6.3). -->
                   {#if u.auth_source !== 'ldap'}
-                    <li><button type="button" class="menu-item" role="menuitem" disabled={busy} onclick={() => sendReset(u)}>{t('admin.reset')}</button></li>
+                    <li><button type="button" class="menu-item" disabled={busy} onclick={() => sendReset(u)}>{t('admin.reset')}</button></li>
                     {#if ldapOn}
                       <li>
-                        <button type="button" class="menu-item" role="menuitem" disabled={busy} onclick={() => confirm(() => ((linking = u), (confirmingLink = true)))}
+                        <button type="button" class="menu-item" disabled={busy} onclick={() => confirm(() => ((linking = u), (confirmingLink = true)))}
                           >{t('admin.link')}</button
                         >
                       </li>
@@ -293,32 +293,32 @@
                   {/if}
                   {#if u.id !== selfId}
                     <li>
-                      <button type="button" class="menu-item" role="menuitem" disabled={busy} onclick={() => confirm(() => ((revoking = u), (confirmingRevoke = true)))}
+                      <button type="button" class="menu-item" disabled={busy} onclick={() => confirm(() => ((revoking = u), (confirmingRevoke = true)))}
                         >{t('admin.sessions_revoke')}</button
                       >
                     </li>
                   {/if}
                   {#if u.totp_enabled || u.passkeys}
                     <li>
-                      <button type="button" class="menu-item" role="menuitem" disabled={busy} onclick={() => ((resetting = u), (confirmingReset = true))}
+                      <button type="button" class="menu-item" disabled={busy} onclick={() => ((resetting = u), (confirmingReset = true))}
                         >{t('admin.totp_reset')}</button
                       >
                     </li>
                   {/if}
                   {#if u.id !== selfId}
                     <li>
-                      <button type="button" class="menu-item" role="menuitem" disabled={busy} onclick={() => ((promoting = u), (confirmingSuper = true))}
+                      <button type="button" class="menu-item" disabled={busy} onclick={() => ((promoting = u), (confirmingSuper = true))}
                         >{t(u.is_global_admin ? 'admin.superadmin_revoke' : 'admin.superadmin_grant')}</button
                       >
                     </li>
                   {/if}
                   <li class="menu-label">{t('admin.menu_view')}</li>
                   <!-- Modo auditoría (§7): solo lectura, y cada pedido queda en la auditoría. -->
-                  <li><a role="menuitem" href={`/w/~${u.id.toLowerCase()}`}>{t('admin.personal_audit')}</a></li>
+                  <li><a href={`/w/~${u.id.toLowerCase()}`}>{t('admin.personal_audit')}</a></li>
                   {#if u.id !== selfId}
                     <li class="menu-sep" role="separator"></li>
                     <li>
-                      <button type="button" class="menu-item danger" role="menuitem" disabled={busy} onclick={() => confirm(() => ((offboarding = u), (confirmingOffboard = true)))}
+                      <button type="button" class="menu-item danger" disabled={busy} onclick={() => confirm(() => ((offboarding = u), (confirmingOffboard = true)))}
                         >{t('admin.offboard')}</button
                       >
                     </li>

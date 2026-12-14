@@ -3,6 +3,7 @@ package ldap
 import (
 	"context"
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 
@@ -173,9 +174,31 @@ func TestLoginADCodes(t *testing.T) {
 	for code, want := range map[string]error{"532": auth.ErrPasswordExpired, "773": auth.ErrPasswordExpired, "52e": auth.ErrInvalidCredentials,
 		"775": auth.ErrInvalidCredentials, "533": auth.ErrInvalidCredentials} {
 		d.BindDiagnostic = "80090308: LdapErr: DSID-0C09042A, comment: AcceptSecurityContext error, data " + code + ", v3839"
+		f.svc.binds.Forget(strings.ToLower(anaDN)) // cinco fallos seguidos pasarían el tope de KL-01
 		if _, err := f.svc.Login(ctx, "ana", "otra"); !errors.Is(err, want) {
 			t.Errorf("data %s = %v, want %v", code, err, want)
 		}
+	}
+}
+
+// La wiki nunca bloquea una cuenta de la red (revisión KL-01): después de 4 contraseñas
+// equivocadas, escritas de cualquier forma, el 5.º intento no llega al directorio.
+func TestLoginNeverLocksTheDirectoryAccount(t *testing.T) {
+	f, d := loginFixture(t)
+	ctx := context.Background()
+	for _, login := range []string{"ana", `EMPRESA\ana`, "ana@empresa.local", "ana@acme.cl"} {
+		if _, err := f.svc.Login(ctx, login, "otra"); !errors.Is(err, auth.ErrInvalidCredentials) {
+			t.Fatalf("%s: %v", login, err)
+		}
+	}
+	binds := d.Binds()
+	var limited auth.RateLimitedError
+	if _, err := f.svc.Login(ctx, "ana", "clave-ana"); !errors.As(err, &limited) || limited.RetryAfter <= 0 {
+		t.Fatalf("5th attempt = %v", err)
+	}
+	// Solo el bind de la cuenta de servicio, que busca a la persona: el de Ana no se hizo.
+	if d.Binds() != binds+1 {
+		t.Errorf("the 5th attempt tried the password: %d binds", d.Binds()-binds)
 	}
 }
 
@@ -196,5 +219,23 @@ func TestLoginUnavailable(t *testing.T) {
 	}
 	if _, err := f.svc.Login(ctx, "ana", "clave-ana"); !errors.Is(err, auth.ErrDirectoryUnavailable) {
 		t.Errorf("unreachable = %v", err)
+	}
+}
+
+// Sin permiso para leer tokenGroups, AD omite el atributo sin error. No es "sin acceso": es la
+// configuración, y el panel y Probar un usuario lo dicen (revisión KL-03).
+func TestLoginTokenGroupsDenied(t *testing.T) {
+	f, d := loginFixture(t)
+	ctx := context.Background()
+	d.Set(anaDN, "tokenGroups")
+	if _, err := f.svc.Login(ctx, "ana", "clave-ana"); !errors.Is(err, auth.ErrDirectoryUnavailable) {
+		t.Errorf("login = %v", err)
+	}
+	if st := f.svc.Status(ctx, false); st.LastError == nil || st.LastError.Code != "tokengroups_denied" {
+		t.Errorf("status = %+v", st.LastError)
+	}
+	r, err := f.svc.TestUser(ctx, form(d, d.CAFile(t)), "ana")
+	if err != nil || !slices.Contains(r.Warnings, "tokengroups_denied") {
+		t.Errorf("report = %+v, %v", r, err)
 	}
 }

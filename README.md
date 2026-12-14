@@ -50,6 +50,7 @@ Kudawiki es una **wiki corporativa ligera y autocontenida** para organizaciones 
 
 - Cuentas locales, LDAP y Active Directory (AD, Samba AD, OpenLDAP, FreeIPA, 389 DS) con sincronización y bajas automáticas.
 - Segundo factor con TOTP o passkeys, sesiones visibles y recuperación de contraseña por correo.
+- Condiciones de uso que cada persona acepta al entrar, con registro de quién y cuándo.
 
 ### Administración
 
@@ -141,6 +142,7 @@ Los mensajes de commit van en español con el prefijo de [Conventional Commits](
 | F8 · Endurecimiento y v1.0 | ✅ Hecha (la etiqueta v1.0.0 sale con el próximo push) |
 | F8-B · Faltantes antes de v1.0 | ✅ Hecha |
 | F9 · Hardening (SOC 2, ISO 27701, ISO 27001) | ⚪ Análisis de brechas hecho; los pasos esperan aprobación |
+| F9-B · SSO: OIDC y SAML 2.0 | ⚪ Decidida el 2026-12-14; sin empezar |
 | F10 · Después de v1.0 | ⚪ Comentarios, PDF, gestión documental, MCP… |
 
 Detalle en [FASES.md](FASES.md) · cambios en [CHANGELOG.md](CHANGELOG.md).

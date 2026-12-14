@@ -3,6 +3,7 @@ package httpapi
 import (
 	"encoding/json"
 	"net/http"
+	"net/http/httptest"
 	"slices"
 	"strings"
 	"testing"
@@ -27,7 +28,7 @@ func adDirectory(t *testing.T, f fixture, inGroup ...string) *ldaptest.Server {
 		d.Add(ldaptest.Entry{DN: dn, Attrs: map[string][]string{"objectClass": {"container"}}}, "")
 	}
 	d.Add(ldaptest.Entry{DN: "CN=svc,DC=acme,DC=cl", Attrs: map[string][]string{"objectClass": {"user"}}}, "clave-svc")
-	d.Add(ldaptest.Entry{DN: adGroup, Attrs: map[string][]string{"objectClass": {"group"}, "cn": {"GG-Wiki-TI"},
+	d.Add(ldaptest.Entry{DN: adGroup, Attrs: map[string][]string{"objectClass": {"group"}, "groupType": {"-2147483646"}, "cn": {"GG-Wiki-TI"},
 		"objectGUID": {"0123456789abcdef"}, "objectSid": {adSID}}}, "")
 	d.Operational = []string{"tokenGroups"}
 	for _, p := range []struct{ login, uac string }{{"lucia", "512"}, {"dani", "512"}, {"marta", "512"}, {"tomas", "514"}} {
@@ -53,14 +54,18 @@ func adDirectory(t *testing.T, f fixture, inGroup ...string) *ldaptest.Server {
 	return d
 }
 
+// domainUsers es un SID sin regla, como Domain Users: AD lo pone en el tokenGroups de todos.
+const domainUsers = "\x01\x01\x00\x00\x00\x00\x00\x05\x21\x02\x00\x00"
+
 // adPerson agrega a una persona. En el grupo, como en AD: tokenGroups para el login y
 // memberOf para listar los miembros del grupo.
 func adPerson(d *ldaptest.Server, login, uac string, inGroup bool) {
 	attrs := map[string][]string{"objectClass": {"user"}, "objectCategory": {"person"},
 		"sAMAccountName": {login}, "mail": {login + "@acme.cl"}, "displayName": {strings.ToUpper(login[:1]) + login[1:]},
-		"userAccountControl": {uac}, "objectGUID": {login + strings.Repeat("-", 16-len(login))}}
+		"userAccountControl": {uac}, "objectGUID": {login + strings.Repeat("-", 16-len(login))},
+		"tokenGroups": {domainUsers}} // en AD, tokenGroups nunca viene vacío (KL-03)
 	if inGroup {
-		attrs["tokenGroups"], attrs["memberOf"] = []string{adSID}, []string{adGroup}
+		attrs["tokenGroups"], attrs["memberOf"] = []string{domainUsers, adSID}, []string{adGroup}
 	}
 	d.Add(ldaptest.Entry{DN: "CN=" + login + "," + adPeople, Attrs: attrs}, "clave-"+login)
 }
@@ -286,7 +291,10 @@ func TestLDAPSync(t *testing.T) {
 		!strings.Contains(w.Body.String(), `"cert_days"`) || !strings.Contains(w.Body.String(), `"last_sync":{`) {
 		t.Errorf("status: %s", w.Body)
 	}
-	w := f.do("", "GET", "/readyz", "")
+	req := httptest.NewRequest("GET", "/readyz", nil)
+	req.RemoteAddr = "192.0.2.7:4000" // la red de monitoreo del fixture: el detalle es solo para ella
+	w := httptest.NewRecorder()
+	f.h.ServeHTTP(w, req)
 	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"ldap":{"enabled":true`) || strings.Contains(w.Body.String(), "debug_until") {
 		t.Errorf("readyz: %d %s", w.Code, w.Body)
 	}

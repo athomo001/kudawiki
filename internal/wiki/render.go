@@ -32,6 +32,10 @@ var md = goldmark.New(
 	goldmark.WithParserOptions(parser.WithAutoHeadingID()),
 )
 
+// HeadingIDPrefix va delante del id de cada título en el HTML; el ancla (#instalacion) no lo
+// lleva. ui/src/lib/router.svelte.ts tiene el mismo valor.
+const HeadingIDPrefix = "h-"
+
 // policy es la única puerta entre el Markdown de un usuario y el navegador de otro: el HTML
 // crudo, los on*, javascript:, data: y los estilos en línea no pasan (SPEC §4.1, §4.4, §17).
 var policy = func() *bluemonday.Policy {

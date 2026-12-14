@@ -52,9 +52,6 @@ type Workspace struct {
 	DeleteAt *time.Time
 }
 
-// Visible dice si el área se ve desde /w/{slug}: ni desactivada ni con el borrado pedido.
-func (w Workspace) Visible() bool { return w.Status != "deactivated" && w.DeleteAt == nil }
-
 // Membership es un área vista por uno de sus miembros.
 type Membership struct {
 	Workspace

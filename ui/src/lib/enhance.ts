@@ -3,6 +3,7 @@
 
 import { t } from './i18n/index.svelte';
 import { iconSvg } from '../components/Icon.svelte';
+import { HEADING_ID_PREFIX } from './router.svelte';
 
 let tabGroup = 0;
 
@@ -32,7 +33,7 @@ function anchors(root: HTMLElement) {
     if (!a) {
       a = document.createElement('a');
       a.className = 'heading-anchor';
-      a.href = `#${h.id}`;
+      a.href = `#${h.id.slice(HEADING_ID_PREFIX.length)}`;
       a.textContent = '#';
       h.append(a);
     }

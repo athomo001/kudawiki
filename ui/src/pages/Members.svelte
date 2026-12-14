@@ -142,14 +142,14 @@
               {#if (canGrantAdmin && m.ldap_role) || editable(m)}
                 <Dropdown label={t('admin.actions_for', { name: m.full_name })} class="icon-btn" align="end" closeOnSelect>
                   {#snippet trigger()}<Icon name="more" />{/snippet}
-                  <ul class="menu" role="menu">
+                  <ul class="menu">
                     {#if canGrantAdmin && m.ldap_role}
                       <!-- Desanclar: la excepción del superadmin; el rol queda manual y el grupo deja de mandar en esta fila. -->
                       <li>
                         <button
                           type="button"
                           class="menu-item"
-                          role="menuitem"
+                         
                           disabled={busy}
                           aria-label={t('members.detach_label', { name: m.full_name })}
                           onclick={() => run(() => api('POST', `${endpoint}/${m.user_id}/detach`))}>{t('members.detach')}</button
@@ -161,7 +161,7 @@
                         <button
                           type="button"
                           class="menu-item danger"
-                          role="menuitem"
+                         
                           disabled={busy}
                           onclick={() => run(() => api('DELETE', `${endpoint}/${m.user_id}`))}>{t('members.remove', { name: m.full_name })}</button
                         >

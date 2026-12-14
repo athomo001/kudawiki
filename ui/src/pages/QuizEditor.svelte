@@ -392,7 +392,10 @@
               {#each results.questions as q (q.id)}
                 <tr>
                   <td>{q.prompt}</td>
-                  <td>{t('quiz.rate_line', { percent: String(percent(q.correct, q.answered)), correct: String(q.correct), total: String(q.answered) })}</td>
+                  <td>
+                    {t('quiz.rate_line', { percent: String(percent(q.correct, q.answered)), correct: String(q.correct), total: String(q.answered) })}
+                    <meter class="progress" min="0" max="100" value={percent(q.correct, q.answered)} aria-hidden="true"></meter>
+                  </td>
                   <td>{#if q.top_wrong_count}{wrongLabel(q)} <small class="muted">({q.top_wrong_count})</small>{:else}—{/if}</td>
                 </tr>
               {/each}

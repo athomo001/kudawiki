@@ -8,12 +8,15 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"errors"
+	"log/slog"
+	"runtime/debug"
 	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
 
 	"github.com/athomo001/kudawiki/internal/audit"
+	"github.com/athomo001/kudawiki/internal/ratelimit"
 	"github.com/athomo001/kudawiki/internal/repo"
 	"github.com/go-webauthn/webauthn/webauthn"
 	"github.com/oklog/ulid/v2"
@@ -31,6 +34,10 @@ const (
 	// persona (§8.1, §8.2). El login con contraseña tiene su bloqueo escalonado (lockout.go).
 	loginMaxAttempts = 10
 	loginWindow      = 15 * time.Minute
+
+	// Logins por IP, con cualquier correo, antes de calcular el hash (revisión KW-03): el bloqueo
+	// de §8.2 es por IP + correo, y probar correos distintos llenaba los lugares de Argon2id.
+	loginPerIP = 20
 )
 
 var (
@@ -64,6 +71,7 @@ type store interface {
 	CompleteReset(ctx context.Context, tokenHash string, now time.Time, passwordHash string) (string, error)
 	ListUsers(ctx context.Context) ([]repo.User, error)
 	SetPreferences(ctx context.Context, userID, locale string, prefs repo.ReadingPrefs, editorMode string) error
+	AcceptTerms(ctx context.Context, userID, rev string) error
 	// El mínimo de las contraseñas locales, que fija el superadmin (§8.1).
 	SiteSettings(ctx context.Context, prefix string) (map[string]string, error)
 	SetSiteSettings(ctx context.Context, values map[string]*string, by string) error
@@ -112,8 +120,9 @@ type Service struct {
 	// auditoría (cualquiera podría llenarla, §11.2), pero un pico se ve en /metrics (§8.5, B12).
 	unknownResets atomic.Int64
 
+	tries *ratelimit.Window // intentos por clave: segundo paso, reauth, restablecimiento, login por IP
+
 	mu         sync.Mutex
-	attempts   map[string]attempt
 	lockouts   map[string]lockout      // el login con contraseña, por IP + correo (§8.2)
 	challenges map[string]mfaChallenge // por hash del token: el segundo paso del login (§8.1)
 	ceremonies map[string]ceremony     // registros y verificaciones de passkeys empezados
@@ -132,10 +141,17 @@ type LoginResult struct {
 	Methods   []string
 }
 
-type attempt struct {
-	count  int
-	since  time.Time
-	window time.Duration
+// background corre fuera de la petición los correos de aviso. Un panic queda en el log en vez de
+// tumbar la wiki (revisión KW-04).
+func background(f func()) {
+	go func() {
+		defer func() {
+			if p := recover(); p != nil {
+				slog.Error("job panic", "job", "auth_async", "panic", p, "stack", string(debug.Stack()))
+			}
+		}()
+		f()
+	}()
 }
 
 func NewService(s store, rec *audit.Recorder, now func() time.Time) (*Service, error) {
@@ -143,13 +159,17 @@ func NewService(s store, rec *audit.Recorder, now func() time.Time) (*Service, e
 	if err != nil {
 		return nil, err
 	}
-	return &Service{store: s, audit: rec, now: now, dummyHash: dummy, attempts: map[string]attempt{}, lockouts: map[string]lockout{},
+	return &Service{store: s, audit: rec, now: now, dummyHash: dummy, tries: ratelimit.NewWindow(now), lockouts: map[string]lockout{},
 		challenges: map[string]mfaChallenge{}, ceremonies: map[string]ceremony{},
-		resetTTL: defaultResetTTL, inviteTTL: defaultInviteTTL, async: func(f func()) { go f() }}, nil
+		resetTTL: defaultResetTTL, inviteTTL: defaultInviteTTL, async: background}, nil
 }
 
 // CreateSuperadmin es el único alta de usuarios de F1: la usa `kudawiki init` (SPEC §13.6).
 func (s *Service) CreateSuperadmin(ctx context.Context, email, fullName, password string) error {
+	email, fullName = strings.TrimSpace(email), strings.TrimSpace(fullName)
+	if !validUser(email, fullName) {
+		return ErrInvalidUser
+	}
 	if err := s.checkPolicy(ctx, password); err != nil {
 		return err
 	}
@@ -158,7 +178,7 @@ func (s *Service) CreateSuperadmin(ctx context.Context, email, fullName, passwor
 		return err
 	}
 	return s.store.CreateUser(ctx, repo.User{
-		ID: ulid.Make().String(), Email: strings.TrimSpace(email), FullName: strings.TrimSpace(fullName),
+		ID: ulid.Make().String(), Email: email, FullName: fullName,
 		PasswordHash: hash, IsGlobalAdmin: true, IsActive: true, Locale: "es",
 	})
 }
@@ -169,6 +189,9 @@ func (s *Service) CreateSuperadmin(ctx context.Context, email, fullName, passwor
 // del tope de intentos: cada bind fallido suma a la política de bloqueo de AD, y sin el tope
 // cualquiera podría bloquear cuentas de la empresa a través de la wiki.
 func (s *Service) Login(ctx context.Context, ip, email, password string) (LoginResult, error) {
+	if _, err := s.count("login-ip|"+ratelimit.Network(ip), loginPerIP, time.Minute); err != nil {
+		return LoginResult{}, err
+	}
 	key := ip + "|" + strings.ToLower(strings.TrimSpace(email))
 	n, wait, err := s.tryLogin(key)
 	if errors.As(err, new(RateLimitedError)) {
@@ -190,15 +213,19 @@ func (s *Service) Login(ctx context.Context, ip, email, password string) (LoginR
 	if err != nil && !errors.Is(err, repo.ErrNotFound) {
 		return LoginResult{}, err
 	}
-	hash := u.PasswordHash
-	if hash == "" {
-		hash = s.dummyHash
+	ok := false
+	// Sin "@" y sin cuenta no puede haber una local: es el usuario de la red (ana, EMPRESA\ana) y
+	// el hash de relleno no ocultaría nada; solo gastaría un lugar de Argon2id (revisión KL-04).
+	if u.ID != "" || strings.Contains(email, "@") || s.directory == nil {
+		hash := u.PasswordHash
+		if hash == "" {
+			hash = s.dummyHash
+		}
+		if ok, err = VerifyPassword(ctx, hash, password); err != nil {
+			return LoginResult{}, err
+		}
+		ok = ok && u.ID != "" && u.PasswordHash != "" && u.IsActive
 	}
-	ok, err := VerifyPassword(ctx, hash, password)
-	if err != nil {
-		return LoginResult{}, err
-	}
-	ok = ok && u.ID != "" && u.PasswordHash != "" && u.IsActive
 	var meta map[string]any
 	if !ok && s.directory != nil {
 		du, err := s.directory.Login(ctx, strings.TrimSpace(email), password)
@@ -243,11 +270,7 @@ func (s *Service) startSession(ctx context.Context, u repo.User, meta map[string
 }
 
 // forget olvida los intentos fallidos de una clave tras un acierto.
-func (s *Service) forget(key string) {
-	s.mu.Lock()
-	delete(s.attempts, key)
-	s.mu.Unlock()
-}
+func (s *Service) forget(key string) { s.tries.Forget(key) }
 
 // auditFailure no registra cada intento: el login es público y cualquiera podría llenar la
 // auditoría (§11.2). Por persona existente e IP se registra el primer fallo de cada serie y cada
@@ -279,26 +302,11 @@ func (s *Service) allow(key string) (int, error) { return s.count(key, loginMaxA
 
 // count es el contador de allow con otro tope y otra ventana (el formulario de §8.5.1).
 func (s *Service) count(key string, limit int, window time.Duration) (int, error) {
-	now := s.now()
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if len(s.attempts) > 10_000 { // barrido perezoso para que el mapa no crezca sin límite
-		for k, a := range s.attempts {
-			if now.Sub(a.since) >= a.window {
-				delete(s.attempts, k)
-			}
-		}
+	n, retry := s.tries.Take(key, limit, window)
+	if retry > 0 {
+		return 0, RateLimitedError{RetryAfter: retry}
 	}
-	a := s.attempts[key]
-	if now.Sub(a.since) >= a.window {
-		a = attempt{since: now, window: window}
-	}
-	if a.count >= limit {
-		return 0, RateLimitedError{RetryAfter: a.since.Add(window).Sub(now)}
-	}
-	a.count++
-	s.attempts[key] = a
-	return a.count, nil
+	return n, nil
 }
 
 // Authenticate valida la sesión y devuelve su usuario. Una sesión vencida se borra al verla.
@@ -355,9 +363,7 @@ func (s *Service) Logout(ctx context.Context, token string) error {
 // newToken: 32 bytes aleatorios, para sesiones e invitaciones (SPEC §8.2, §8.5).
 func newToken() (string, error) {
 	raw := make([]byte, 32)
-	if _, err := rand.Read(raw); err != nil {
-		return "", err
-	}
+	rand.Read(raw) // desde Go 1.24 nunca falla: sin aleatoriedad, el programa se detiene
 	return base64.RawURLEncoding.EncodeToString(raw), nil
 }
 

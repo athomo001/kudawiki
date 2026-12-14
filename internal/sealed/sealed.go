@@ -22,6 +22,7 @@ import (
 
 	"github.com/athomo001/kudawiki/internal/audit"
 	"github.com/athomo001/kudawiki/internal/crypto"
+	"github.com/athomo001/kudawiki/internal/ratelimit"
 	"github.com/athomo001/kudawiki/internal/repo"
 	"github.com/athomo001/kudawiki/internal/wiki"
 	"github.com/oklog/ulid/v2"
@@ -141,9 +142,9 @@ type Service struct {
 	log    *slog.Logger
 	now    func() time.Time
 
-	mu       sync.Mutex
-	open     map[openKey]*unlocked
-	attempts map[string]attempt
+	mu    sync.Mutex
+	open  map[openKey]*unlocked
+	tries *ratelimit.Window // contraseñas probadas por documento y persona
 }
 
 // openKey ata la DEK abierta a una sesión (el hash de su cookie) y a un documento: abrirlo en
@@ -157,13 +158,8 @@ type unlocked struct {
 	used time.Time
 }
 
-type attempt struct {
-	count int
-	since time.Time
-}
-
 func NewService(s store, f files, rec *audit.Recorder, master crypto.MasterKey, log *slog.Logger, now func() time.Time) *Service {
-	return &Service{store: s, files: f, audit: rec, master: master, log: log, now: now, open: map[openKey]*unlocked{}, attempts: map[string]attempt{}}
+	return &Service{store: s, files: f, audit: rec, master: master, log: log, now: now, open: map[openKey]*unlocked{}, tries: ratelimit.NewWindow(now)}
 }
 
 // Session es la clave de la sesión en el mapa de documentos abiertos: el hash de su token, para
@@ -804,45 +800,16 @@ func (s *Service) sweep() {
 }
 
 func (s *Service) allow(key string) error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	now := s.now()
-	// Barrido perezoso, como el del login: solo se borraba al acertar, y los fallos de cada
-	// documento y persona quedaban para siempre en memoria (QA-14).
-	if len(s.attempts) > 10_000 {
-		for k, a := range s.attempts {
-			if now.Sub(a.since) >= attemptWindow {
-				delete(s.attempts, k)
-			}
-		}
+	if _, retry := s.tries.Take(key, maxAttempts, attemptWindow); retry > 0 {
+		return RateLimitedError{RetryAfter: retry}
 	}
-	a := s.attempts[key]
-	if now.Sub(a.since) >= attemptWindow {
-		a = attempt{since: now}
-	}
-	if a.count >= maxAttempts {
-		return RateLimitedError{RetryAfter: a.since.Add(attemptWindow).Sub(now)}
-	}
-	a.count++
-	s.attempts[key] = a
 	return nil
 }
 
 // giveBack devuelve el intento que allow descontó cuando no se llegó a probar nada.
-func (s *Service) giveBack(key string) {
-	s.mu.Lock()
-	if a, ok := s.attempts[key]; ok && a.count > 0 {
-		a.count--
-		s.attempts[key] = a
-	}
-	s.mu.Unlock()
-}
+func (s *Service) giveBack(key string) { s.tries.GiveBack(key) }
 
-func (s *Service) forget(key string) {
-	s.mu.Lock()
-	delete(s.attempts, key)
-	s.mu.Unlock()
-}
+func (s *Service) forget(key string) { s.tries.Forget(key) }
 
 // ----- Cifrado del contenido -----
 

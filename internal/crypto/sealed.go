@@ -39,9 +39,7 @@ func PasswordKEK(ctx context.Context, password string, salt []byte) ([]byte, err
 
 func random(n int) ([]byte, error) {
 	b := make([]byte, n)
-	if _, err := rand.Read(b); err != nil {
-		return nil, err
-	}
+	rand.Read(b) // desde Go 1.24 nunca falla: sin aleatoriedad, el programa se detiene
 	return b, nil
 }
 

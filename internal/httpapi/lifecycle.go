@@ -1,20 +1,10 @@
 package httpapi
 
 import (
-	"context"
 	"net/http"
-	"time"
 
 	"github.com/go-chi/chi/v5"
 )
-
-// lifecycleService es el ciclo de vida de un área (§3.5) y su slug (B17).
-type lifecycleService interface {
-	SetStatus(ctx context.Context, id, status string) error
-	Rename(ctx context.Context, id, slug string) error
-	RequestDelete(ctx context.Context, actorID, id, confirm string) (time.Time, error)
-	CancelDelete(ctx context.Context, id string) error
-}
 
 func (a api) setWorkspaceStatus(w http.ResponseWriter, r *http.Request) {
 	var in struct {

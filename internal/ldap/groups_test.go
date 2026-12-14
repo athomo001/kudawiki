@@ -28,17 +28,20 @@ func sid(rid string) string {
 
 // adGroups suma al AD de juguete: TI-Redes dentro de GG-Wiki-TI-Editores, Ana en TI-Redes y Beto
 // (deshabilitado) en GG-Finanzas. tokenGroups es lo que AD calcularía para Ana, con Domain Users,
-// que está fuera de group_base_dn.
+// que está fuera de group_base_dn. Ana también está en Lista-Wiki, una lista de correo: tokenGroups
+// no la trae, y por eso no se puede mapear (revisión KL-02).
 func adGroups(d *ldaptest.Server) {
-	group := func(dn, name, guid, rid string, memberOf ...string) {
+	group := func(dn, name, guid, rid, groupType string, memberOf ...string) {
 		d.Add(ldaptest.Entry{DN: dn, Attrs: map[string][]string{"objectClass": {"top", "group"}, "cn": {name},
-			"objectGUID": {guid}, "objectSid": {sid(rid)}, "memberOf": memberOf}}, "")
+			"objectGUID": {guid}, "objectSid": {sid(rid)}, "groupType": {groupType}, "memberOf": memberOf}}, "")
 	}
-	group(editoresDN, "GG-Wiki-TI-Editores", "editores-guid-01", "1101")
-	group(redesDN, "TI-Redes", "redes-guid-00002", "1102", editoresDN)
-	group(finanzasDN, "GG-Finanzas", "finanzas-guid-03", "1103")
+	const security, distribution = "-2147483646", "2" // grupo global de seguridad o de distribución
+	group(editoresDN, "GG-Wiki-TI-Editores", "editores-guid-01", "1101", security)
+	group(redesDN, "TI-Redes", "redes-guid-00002", "1102", security, editoresDN)
+	group(finanzasDN, "GG-Finanzas", "finanzas-guid-03", "1103", security)
+	group("CN=Lista-Wiki,"+groupsDN, "Lista-Wiki", "lista-guid-0004", "1104", distribution)
 	d.Operational = []string{"tokenGroups"}
-	d.Set(anaDN, "memberOf", redesDN)
+	d.Set(anaDN, "memberOf", redesDN, "CN=Lista-Wiki,"+groupsDN)
 	d.Set(anaDN, "tokenGroups", sid("1102"), sid("1101"), sid("513"))
 	d.Set(betoDN, "memberOf", finanzasDN)
 	d.Set(betoDN, "tokenGroups", sid("1103"), sid("513"))

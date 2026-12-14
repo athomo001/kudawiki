@@ -5,6 +5,7 @@ import (
 	"math"
 	"os"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -70,6 +71,8 @@ func TestDeriveContrast(t *testing.T) {
 		{"verde oscuro", Colors{Primary: "#0b3d2e", Header: "#0b3d2e", Sidebar: "#e8f5e9"}, false},
 		{"rojo", Colors{Primary: "#c8102e", Header: "#15171c"}, false},
 		{"celeste", Colors{Primary: "#7cc6fe", Header: "#003366"}, true},
+		// Tonos medios: ni blanco ni casi negro llegan a 4.5:1 sobre ellos (revisión KU-02).
+		{"rojo medio", Colors{Primary: "#ef4444", Header: "#3b82f6", Sidebar: "#be6478"}, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			p := Derive(tc.c)
@@ -80,7 +83,7 @@ func TestDeriveContrast(t *testing.T) {
 			if dl := p.Dark["--kw-link"]; contrast(dl, darkBG) < 4.5 {
 				t.Errorf("dark link %s = %.2f", dl, contrast(dl, darkBG))
 			}
-			if darkened := len(p.Warnings) == 1 && p.Warnings[0].Code == "link_darkened" && p.Warnings[0].Color == link; darkened != tc.wantDarken {
+			if darkened := slices.Contains(p.Warnings, Warning{Code: "link_darkened", Color: link}); darkened != tc.wantDarken {
 				t.Errorf("warnings = %+v, want darkened %v", p.Warnings, tc.wantDarken)
 			}
 			// Texto sobre el acento, la barra y el menú: AA para texto chico.
@@ -133,5 +136,21 @@ func TestNormalizeColor(t *testing.T) {
 		if got != want || ok != (want != "") {
 			t.Errorf("NormalizeColor(%q) = %q, %v", in, got, ok)
 		}
+	}
+}
+
+// El color de marca se oscurece donde lleva texto, y Apariencia lo avisa una vez (revisión KU-02).
+func TestDeriveDarkensMidTones(t *testing.T) {
+	p := Derive(Colors{Primary: "#ef4444"}) // el menú usa el mismo color
+	accent := p.Light["--kw-accent"]
+	if accent == "#ef4444" || contrast(p.Light["--kw-on-accent"], accent) < 4.5 || p.Light["--kw-sidebar"] != accent {
+		t.Errorf("accent %s, sidebar %s", accent, p.Light["--kw-sidebar"])
+	}
+	if n := slices.IndexFunc(p.Warnings, func(w Warning) bool { return w.Code == "accent_darkened" }); n < 0 || p.Warnings[n].Color != accent ||
+		len(p.Warnings) != 2 {
+		t.Errorf("warnings = %+v", p.Warnings)
+	}
+	if !HeaderIsDark("#be6478") {
+		t.Error("a darkened header carries light text")
 	}
 }

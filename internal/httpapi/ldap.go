@@ -1,10 +1,8 @@
 package httpapi
 
 import (
-	"context"
 	"errors"
 	"net/http"
-	"time"
 
 	"github.com/athomo001/kudawiki/internal/ldap"
 	"github.com/athomo001/kudawiki/internal/repo"
@@ -13,25 +11,6 @@ import (
 
 // Directorio LDAP / AD (SPEC §8.6.4, §8.6.5): la conexión y su diagnóstico, solo del superadmin.
 // La contraseña de la cuenta de servicio nunca sale: se devuelve enmascarada.
-
-type ldapService interface {
-	Settings(ctx context.Context) (ldap.Settings, error)
-	Update(ctx context.Context, actorID string, p ldap.Patch, force bool) (ldap.Settings, *ldap.Report, error)
-	TestConnection(ctx context.Context, p ldap.Patch) (ldap.Report, error)
-	TestUser(ctx context.Context, p ldap.Patch, login string) (ldap.UserReport, error)
-	Groups(ctx context.Context, q string) ([]ldap.Group, bool, error)
-	Mappings(ctx context.Context) ([]repo.LDAPMapping, error)
-	Preview(ctx context.Context, in ldap.MappingInput) (ldap.Preview, error)
-	CreateMapping(ctx context.Context, actorID string, in ldap.MappingInput) (repo.LDAPMapping, error)
-	UpdateMapping(ctx context.Context, id, role string) (repo.LDAPMapping, error)
-	DeleteMapping(ctx context.Context, id string) error
-	Available(ctx context.Context) bool
-	PasswordHelpURL(ctx context.Context) string
-	Link(ctx context.Context, userID, login string) (repo.User, error)
-	Status(ctx context.Context, fresh bool) ldap.Status
-	Sync(ctx context.Context, o ldap.SyncOptions) (ldap.SyncReport, error)
-	SetDebug(ctx context.Context, on bool) time.Time
-}
 
 // ldapAdminRoutes cuelgan de /api/admin. Guardar la conexión y cambiar las reglas de mapeo pide
 // reautenticarse: deciden quién entra a la wiki y con qué rol en cada área (§8.3, §8.6.3).

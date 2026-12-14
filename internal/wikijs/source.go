@@ -165,9 +165,6 @@ func OpenDB(dsn string) (*DB, error) {
 	return nil, errors.New(`the database must start with "postgres://" or "mysql://"`)
 }
 
-// NewDB envuelve una conexión ya abierta; con mysql, los nombres van entre comillas invertidas.
-func NewDB(db *sql.DB, mysql bool) *DB { return &DB{db: db, mysql: mysql} }
-
 func (d *DB) Close() error { return d.db.Close() }
 
 // q adapta la consulta: Wiki.js crea las columnas en camelCase, y PostgreSQL las quiere entre

@@ -1,18 +1,10 @@
 package httpapi
 
 import (
-	"context"
 	"net/http"
 
-	"github.com/athomo001/kudawiki/internal/repo"
 	"github.com/athomo001/kudawiki/internal/transfer"
 )
-
-// transferService es el traslado de páginas entre áreas (§4.13).
-type transferService interface {
-	Preview(ctx context.Context, req transfer.Request) (transfer.Preview, error)
-	Transfer(ctx context.Context, actor repo.User, req transfer.Request) (transfer.Preview, error)
-}
 
 type transferIn struct {
 	From  string `json:"from"`  // id del área de origen

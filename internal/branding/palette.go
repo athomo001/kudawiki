@@ -40,7 +40,7 @@ var lightDefaults = map[string]string{
 	"--kw-topbar-bg": "#15171c", "--kw-topbar-text": "#e8eaed", "--kw-topbar-muted": "#9aa0a6", "--kw-topbar-line": "#3a3f47",
 	"--kw-topbar-field": "#23262d", "--kw-topbar-field-line": "#343941", "--kw-topbar-strong-line": "#454b54",
 	"--kw-topbar-hover": "rgb(255 255 255 / 0.1)", "--kw-topbar-focus": "#8ab4f8", "--kw-topbar-brand": "#fff",
-	"--kw-topbar-action": "#3b82f6", "--kw-topbar-action-hover": "#2f6fd8", "--kw-on-topbar-action": "#fff",
+	"--kw-topbar-action": "#2f6fd8", "--kw-topbar-action-hover": "#255cb8", "--kw-on-topbar-action": "#fff",
 	"--kw-topbar-logo-back": "#3d5f8f", "--kw-topbar-logo-mid": "#3b82f6", "--kw-topbar-logo-front": "#6ea8fe",
 	"--kw-topbar-logo-k": "#15171c",
 }
@@ -103,16 +103,17 @@ func (p *Palette) primary(c string) {
 	if link != c {
 		p.Warnings = append(p.Warnings, Warning{Code: "link_darkened", Color: link})
 	}
-	p.Light["--kw-accent"] = c
-	p.Light["--kw-on-accent"] = textOn(c)
+	fill := p.readable(c)
+	p.Light["--kw-accent"] = fill
+	p.Light["--kw-on-accent"] = textOn(fill)
 	p.Light["--kw-link"] = link
 	p.Light["--kw-link-hover"] = shiftL(link, -0.08)
 	p.Light["--kw-focus-ring"] = link
 	p.Light["--kw-cm-selection"] = tone(c, 0.90, 0.35)
 	p.Light["--kw-cm-active"] = tone(c, 0.975, 0.12)
-	p.Light["--kw-topbar-action"] = c
-	p.Light["--kw-topbar-action-hover"] = shiftL(c, -0.06)
-	p.Light["--kw-on-topbar-action"] = textOn(c)
+	p.Light["--kw-topbar-action"] = fill
+	p.Light["--kw-topbar-action-hover"] = shiftL(fill, -0.06)
+	p.Light["--kw-on-topbar-action"] = textOn(fill)
 	darkLink := lightenUntil(c, darkBG, 4.5)
 	p.Dark["--kw-link"] = darkLink
 	p.Dark["--kw-link-hover"] = shiftL(darkLink, 0.08)
@@ -124,6 +125,7 @@ func (p *Palette) primary(c string) {
 // sidebar: el menú lateral. Sobre uno claro, los resaltes pasan de blanco a negro translúcido y
 // N2/N3 usan un ámbar oscuro que se lea.
 func (p *Palette) sidebar(c string) {
+	c = p.readable(c)
 	on := textOn(c)
 	p.Light["--kw-sidebar"] = c
 	p.Light["--kw-on-sidebar"] = on
@@ -139,6 +141,7 @@ func (p *Palette) sidebar(c string) {
 // header: la barra superior y la cabecera del editor. Sobre una barra clara va el logo de
 // Kudawiki para fondo claro (spec/logo/).
 func (p *Palette) header(c string) {
+	c = p.readable(c)
 	on := textOn(c)
 	p.Light["--kw-topbar-bg"] = c
 	p.Light["--kw-topbar-text"] = on
@@ -158,8 +161,26 @@ func (p *Palette) header(c string) {
 	}
 }
 
+// readable es c como fondo de texto: si ni blanco ni casi negro llegan a 4.5:1 sobre él (un tono
+// medio como #ef4444), lo oscurece hasta que el blanco llegue, y avisa en Apariencia. Antes eso
+// pasaba solo en los enlaces (revisión KU-02).
+func (p *Palette) readable(c string) string {
+	if contrast(textOn(c), c) >= 4.5 {
+		return c
+	}
+	fill := darkenUntil(c, onDark, 4.5)
+	if w := (Warning{Code: "accent_darkened", Color: fill}); !slices.Contains(p.Warnings, w) {
+		p.Warnings = append(p.Warnings, w)
+	}
+	return fill
+}
+
 // HeaderIsDark dice si sobre la barra va texto claro: ahí se usa el logo para fondo oscuro.
-func HeaderIsDark(header string) bool { return textOn(header) == onDark }
+// Un color que readable oscurece también lleva texto claro.
+func HeaderIsDark(header string) bool {
+	on := textOn(header)
+	return on == onDark || contrast(on, header) < 4.5
+}
 
 // CSS arma el contenido del <style> de index.html. Los valores son hex validados o rgb() de
 // valores fijos, y las claves son constantes: nada que venga de una persona llega como texto.

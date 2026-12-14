@@ -22,9 +22,10 @@ import (
 const (
 	maxPageBytes = 4 << 20
 	maxFiles     = 50000
-	// maxReadBytes es todo lo que se lee de los .md. Sin este tope, un ZIP de 1 GiB con 50 000
-	// páginas muy comprimibles hacía descomprimir y guardar en memoria 200 GiB (F8.15).
-	maxReadBytes = 1 << 30
+	// maxReadBytes es todo lo que se lee de los .md, que quedan en memoria hasta crear las páginas.
+	// Sin tope, un ZIP de 1 GiB muy comprimible descomprimía 200 GiB (F8.15); con 1 GiB, el doble
+	// del contenedor (§13.11, revisión KW-02). 128 MiB son miles de páginas de texto.
+	maxReadBytes = 128 << 20
 )
 
 var (

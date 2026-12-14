@@ -62,9 +62,7 @@ func derive(ctx context.Context, password string, salt []byte, t, m uint32, p ui
 // para poder subirlos más adelante sin invalidar los existentes.
 func HashPassword(ctx context.Context, password string) (string, error) {
 	salt := make([]byte, argonSaltLen)
-	if _, err := rand.Read(salt); err != nil {
-		return "", err
-	}
+	rand.Read(salt) // desde Go 1.24 nunca falla: sin aleatoriedad, el programa se detiene
 	key, err := derive(ctx, password, salt, argonTime, argonMemory, argonThreads, argonKeyLen)
 	if err != nil {
 		return "", err

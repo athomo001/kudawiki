@@ -12,7 +12,7 @@
   import ShareDialog from '../components/ShareDialog.svelte';
   import QuizSection from '../components/QuizSection.svelte';
   import { t, errorText, locale } from '../lib/i18n/index.svelte';
-  import { navigate, route } from '../lib/router.svelte';
+  import { HEADING_ID_PREFIX, navigate, route, scrollToHeading } from '../lib/router.svelte';
   import { tick } from 'svelte';
   import { enhance } from '../lib/enhance';
   import { remember } from '../components/SearchBox.svelte';
@@ -103,14 +103,14 @@
     if (!page || !prose) return;
     const heads = [...prose.querySelectorAll<HTMLElement>('h2[id], h3[id]')];
     const update = () => {
-      let id = heads[0]?.id ?? '';
+      let id = heads[0]?.id.slice(HEADING_ID_PREFIX.length) ?? '';
       // Al final de la página ya no se puede bajar más: las últimas secciones no llegarían
       // nunca arriba, así que se marca la última que se ve.
       const atEnd = innerHeight + scrollY >= document.documentElement.scrollHeight - 2;
       for (const h of heads) {
         const top = h.getBoundingClientRect().top;
         if (atEnd ? top > innerHeight : top > 120) break;
-        id = h.id;
+        id = h.id.slice(HEADING_ID_PREFIX.length);
       }
       activeId = id;
     };
@@ -136,8 +136,8 @@
 
   // Con #ancla (p. ej. desde la búsqueda, §9.4) se salta a esa sección cuando el contenido ya está.
   $effect(() => {
-    const id = decodeURIComponent(route.hash.slice(1));
-    if (page && prose && id) tick().then(() => document.getElementById(id)?.scrollIntoView());
+    const anchor = route.hash;
+    if (page && prose && anchor) tick().then(() => scrollToHeading(anchor));
   });
 
   $effect(() => {
@@ -150,7 +150,7 @@
         remember(area.slug, { slug: p.slug, title: p.title });
         // Una visita para "más vistas" del inicio del área (§4.17); si falla, la página igual se lee.
         // El superadmin en modo auditoría solo lee (§7): no cuenta.
-        if (!area.audit) api('POST', `${base}/views/${p.slug}`).catch(() => {});
+        if (!area.audit) api('POST', `${base}/views/${p.slug}`).catch(() => {}); // ignorado: una visita sin contar no afecta a quien lee
         // El servidor redirigió desde una ruta vieja (alias): se corrige la URL sin otra entrada.
         if (p.slug !== slug) navigate(`${base}/p/${p.slug}`, { replace: true });
         return api<PageRef[]>('GET', `${base}/backlinks/${p.slug}`);

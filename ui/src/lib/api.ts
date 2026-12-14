@@ -1,3 +1,5 @@
+import { altText } from './alt';
+
 export class ApiError extends Error {
   constructor(
     readonly status: number,
@@ -54,6 +56,8 @@ export type Me = {
   vault: boolean; // configuró su clave de bóveda (§6.3)
   // Se le exige el 2FA y no lo tiene: la interfaz muestra solo su configuración (SPEC §8.1).
   mfa_setup_required: boolean;
+  // Condiciones de uso por aceptar (§8.8): la interfaz muestra solo esa pantalla. null si no hay.
+  terms: { text: string; rev: string } | null;
 };
 
 // Una passkey en el perfil (§8.1): nunca la clave, solo su nombre y su uso.
@@ -569,7 +573,7 @@ export type PageLink = { slug: string; title: string };
 export type MediaFile = Upload & { size: number; thumb: boolean; uploaded_by: string; created_at: string; page: PageLink | null };
 
 // mediaMarkdown es como se escribe un archivo en la página: las imágenes se ven, lo demás se descarga.
-export const mediaMarkdown = (f: Upload) => (f.mime.startsWith('image/') ? `![${f.name}](${f.url})` : `[${f.name}](${f.url})`);
+export const mediaMarkdown = (f: Upload) => (f.mime.startsWith('image/') ? `![${altText(f.name)}](${f.url})` : `[${f.name}](${f.url})`);
 
 export function codeOf(e: unknown): string {
   return e instanceof ApiError ? e.code : 'internal';

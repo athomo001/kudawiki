@@ -90,8 +90,13 @@ func (c *csvWriter) Write(e Exported) error {
 			return err
 		}
 	}
-	return c.w.Write([]string{strconv.FormatInt(e.ID, 10), e.At, e.Action, e.ActorID, CSVSafe(e.Actor["email"]), CSVSafe(e.Actor["name"]),
-		e.Actor["ip"], e.Actor["pseudonym"], e.WsID, e.Workspace, CSVSafe(e.Page), e.TargetType, e.TargetID, e.MetaJSON, e.PrevHash, e.Hash})
+	row := []string{strconv.FormatInt(e.ID, 10), e.At, e.Action, e.ActorID, e.Actor["email"], e.Actor["name"],
+		e.Actor["ip"], e.Actor["pseudonym"], e.WsID, e.Workspace, e.Page, e.TargetType, e.TargetID, e.MetaJSON, e.PrevHash, e.Hash}
+	// Todas las celdas: elegir una por una dejó afuera el nombre del área (revisión KW-10).
+	for i := range row {
+		row[i] = CSVSafe(row[i])
+	}
+	return c.w.Write(row)
 }
 
 func (c *csvWriter) Close() error {

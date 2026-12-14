@@ -24,6 +24,7 @@
     color_header: string;
     color_sidebar: string;
     login_message: string;
+    terms: string;
     show_powered_by: boolean;
     locked: string[]; // fijadas en kudawiki.yaml o KUDAWIKI_*: el panel no las cambia (§13.1)
     assets: Record<string, string>;
@@ -47,6 +48,7 @@
     color_header: palettes[0].header,
     color_sidebar: '',
     login_message: '',
+    terms: '',
     show_powered_by: true,
     locked: [],
     assets: {},
@@ -129,6 +131,7 @@
       color_header: form.color_header,
       color_sidebar: ownSidebar ? form.color_sidebar : '',
       login_message: form.login_message,
+      terms: form.terms,
       show_powered_by: form.show_powered_by,
     };
     return Object.fromEntries(Object.entries(all).filter(([k]) => !locked(k)));
@@ -259,6 +262,11 @@
       {t('appearance.login_message')}
       <textarea rows="2" maxlength="500" disabled={locked('login_message')} bind:value={form.login_message}></textarea>
       <small class="muted">{locked('login_message') ? t('appearance.locked') : t('appearance.login_message_hint')}</small>
+    </label>
+    <label class="field">
+      {t('appearance.terms')}
+      <textarea rows="6" maxlength="5000" bind:value={form.terms}></textarea>
+      <small class="muted">{t('appearance.terms_hint')}</small>
     </label>
     <label class="check">
       <input type="checkbox" disabled={locked('show_powered_by')} bind:checked={form.show_powered_by} />

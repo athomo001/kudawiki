@@ -223,3 +223,18 @@ func unzip(t *testing.T, b []byte) map[string][]byte {
 	}
 	return out
 }
+
+// Ninguna celda del CSV llega como fórmula a una planilla, tampoco el nombre del área (KW-10).
+func TestCSVNeutralizesEveryCell(t *testing.T) {
+	var buf bytes.Buffer
+	w := NewCSV(&buf)
+	if err := w.Write(Exported{ID: 1, Action: "page.update", Workspace: "=HYPERLINK(\"x\")", Page: "@x"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := w.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if out := buf.String(); !strings.Contains(out, `'=HYPERLINK`) || !strings.Contains(out, ",'@x,") {
+		t.Errorf("csv = %s", out)
+	}
+}

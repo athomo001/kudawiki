@@ -35,9 +35,7 @@ func KeyCheck(key []byte) []byte {
 // porque perderla deja ilegibles los sellados (SPEC §6.3).
 func GenerateMasterKey(path string) error {
 	key := make([]byte, MasterKeySize)
-	if _, err := rand.Read(key); err != nil {
-		return err
-	}
+	rand.Read(key) // desde Go 1.24 nunca falla: sin aleatoriedad, el programa se detiene
 	return WriteMasterKey(path, key)
 }
 

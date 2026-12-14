@@ -11,7 +11,7 @@
   let { email, ondone, onlogout }: { email: string; ondone: () => void; onlogout: () => void } = $props();
 </script>
 
-<main class="login mfa-setup">
+<main id="contenido" tabindex="-1" class="login mfa-setup">
   <p class="login-brand"><Brand size={40} /></p>
   <h1>{t('totp.required_title')}</h1>
   <p>{t('totp.required_body', { email })}</p>

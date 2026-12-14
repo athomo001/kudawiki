@@ -47,6 +47,13 @@
     onareachanged: () => void; editorMode: EditorMode; oneditormode: (m: EditorMode) => void } = $props();
 
   let refs = $state<PageRef[]>([]);
+  // En pantallas angostas el menú va cerrado: abierto, empujaba el contenido varias pantallas
+  // hacia abajo (revisión KU-01). Se cierra al ir a otra página.
+  let menuOpen = $state(false);
+  $effect(() => {
+    void sub;
+    menuOpen = false;
+  });
   let tags = $state<TagCount[]>([]);
   let misses = $state<{ query: string; count: number }[]>([]);
   let error = $state('');
@@ -252,9 +259,11 @@
     loadShared();
     loadSealed();
     // "Lo que buscan y no encuentran" es solo para el admin del área (SPEC §9.6).
-    if (area.role === 'admin') api<typeof misses>('GET', `${base}/search-misses`).then((m) => (misses = m)).catch(() => {});
+    if (area.role === 'admin') api<typeof misses>('GET', `${base}/search-misses`).then((m) => (misses = m)).catch(() => {}); // ignorado: un extra del admin: sin él la página sirve igual
   });
 </script>
+
+<svelte:window onkeydown={(e) => e.key === 'Escape' && (menuOpen = false)} />
 
 {#if editing}
   {#await loadEditor() then { default: Editor }}
@@ -270,9 +279,12 @@
       />{/key}
   {/await}
 {:else}
-<div class="area">
+<div class="area" class:menu-open={menuOpen}>
+  <button type="button" class="secondary menu-toggle" aria-expanded={menuOpen} aria-controls="area-menu" onclick={() => (menuOpen = !menuOpen)}>
+    <Icon name="list" size={16} /> {t('nav.menu')}
+  </button>
   {#if adminMode}
-  <nav class="sidebar admin-nav" aria-label={t('area_admin.title')}>
+  <nav id="area-menu" class="sidebar admin-nav" aria-label={t('area_admin.title')}>
     <div class="admin-nav-head">
       <span class="sidebar-title">{t('area_admin.title')}</span>
       <a class="admin-nav-back" href={base}><Icon name="back" size={14} /> {t('area_admin.back', { area: area.name })}</a>
@@ -289,7 +301,7 @@
     {/each}
   </nav>
   {:else}
-  <nav class="sidebar" aria-label={t('nav.tree')}>
+  <nav id="area-menu" class="sidebar" aria-label={t('nav.tree')}>
     <div class="sidebar-head">
       <span class="sidebar-title">{area.name}</span>
       {#if canEdit(area)}
@@ -361,7 +373,7 @@
   </nav>
   {/if}
 
-  <main class="area-main">
+  <main id="contenido" tabindex="-1" class="area-main">
     {#if sub !== '' && !adminMode}
       <nav class="crumbs" aria-label={t('nav.breadcrumbs')}>
         <ol>

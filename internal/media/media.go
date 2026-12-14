@@ -20,6 +20,7 @@ import (
 	"unicode"
 
 	"github.com/athomo001/kudawiki/internal/audit"
+	"github.com/athomo001/kudawiki/internal/imaging"
 	"github.com/athomo001/kudawiki/internal/repo"
 	"github.com/oklog/ulid/v2"
 	"golang.org/x/image/draw"
@@ -41,9 +42,8 @@ var allowed = map[string]bool{
 }
 
 const (
-	listLimit = 200        // archivos por pedido en el navegador; para más, se busca por nombre
-	thumbMax  = 320        // lado mayor de la miniatura, en px
-	maxPixels = 40_000_000 // más que esto no se decodifica: evita bombas de descompresión
+	listLimit = 200 // archivos por pedido en el navegador; para más, se busca por nombre
+	thumbMax  = 320 // lado mayor de la miniatura, en px
 )
 
 type store interface {
@@ -107,7 +107,7 @@ func (s *Service) Upload(ctx context.Context, sc repo.Scope, actorID, filename s
 		return repo.Media{}, err
 	}
 	m.Size, m.SHA256 = written, hex.EncodeToString(sum.Sum(nil))
-	m.HasThumbnail = strings.HasPrefix(m.MimeType, "image/") && s.thumbnail(dst, s.path(sc.WsID, m.ID, true)) == nil
+	m.HasThumbnail = strings.HasPrefix(m.MimeType, "image/") && s.thumbnail(ctx, dst, s.path(sc.WsID, m.ID, true)) == nil
 
 	if err := s.store.CreateMedia(ctx, sc, m); err != nil {
 		os.Remove(dst)
@@ -122,23 +122,18 @@ func (s *Service) Upload(ctx context.Context, sc repo.Scope, actorID, filename s
 
 // thumbnail genera la miniatura en Go puro (SPEC §4.4). Si la imagen no se puede leer o es
 // demasiado grande, simplemente no hay miniatura: el original igual se guarda.
-func (s *Service) thumbnail(src, dst string) error {
+func (s *Service) thumbnail(ctx context.Context, src, dst string) error {
 	f, err := os.Open(src)
 	if err != nil {
 		return err
 	}
 	defer f.Close()
-	cfg, format, err := image.DecodeConfig(f)
-	if err != nil || cfg.Width*cfg.Height > maxPixels {
-		return errors.New("not decodable")
-	}
-	if _, err := f.Seek(0, io.SeekStart); err != nil {
-		return err
-	}
-	img, _, err := image.Decode(f)
-	if err != nil {
-		return err
-	}
+	return imaging.Decode(ctx, f, func(img image.Image, format string) error {
+		return writeThumbnail(img, format, dst)
+	})
+}
+
+func writeThumbnail(img image.Image, format, dst string) error {
 	b := img.Bounds()
 	scale := min(1, float64(thumbMax)/float64(max(b.Dx(), b.Dy())))
 	out := image.NewRGBA(image.Rect(0, 0, max(1, int(float64(b.Dx())*scale)), max(1, int(float64(b.Dy())*scale))))

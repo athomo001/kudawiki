@@ -83,7 +83,7 @@ func TestBackupSchedule(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if h, m := c.BackupAt(); h != 3 || m != 0 || c.Backup.KeepDaily != 7 || c.Backup.KeepWeekly != 4 || c.Backup.KeepMonthly != 12 {
+	if c.Backup.Time != "03:00" || c.Backup.KeepDaily != 7 || c.Backup.KeepWeekly != 4 || c.Backup.KeepMonthly != 12 {
 		t.Errorf("backup = %+v", c.Backup)
 	}
 	t.Setenv("KUDAWIKI_BACKUP_TIME", "23:30")

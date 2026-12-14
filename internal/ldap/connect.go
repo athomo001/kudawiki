@@ -13,6 +13,11 @@ import (
 	goldap "github.com/go-ldap/ldap/v3"
 )
 
+const (
+	dialTimeout   = 3 * time.Second
+	connectBudget = 30 * time.Second
+)
+
 // peer es lo que se supo del certificado del servidor, aunque la verificación haya fallado:
 // el diagnóstico muestra el emisor y el vencimiento justamente cuando algo no cuadra (§8.6.5).
 type peer struct {
@@ -97,7 +102,9 @@ func (c config) dial(ctx context.Context, rawURL string, p *peer) (*goldap.Conn,
 		return nil, &stepError{"tls", "ca_file", err}
 	}
 	timeout := c.timeout()
-	d := net.Dialer{Timeout: timeout}
+	// Abrir la conexión con un controlador vivo de la red tarda milisegundos: esperar el plazo
+	// entero de una operación (10 s) por uno apagado solo demora el login (revisión KL-05).
+	d := net.Dialer{Timeout: min(timeout, dialTimeout)}
 	raw, err := d.DialContext(ctx, "tcp", net.JoinHostPort(u.Hostname(), port))
 	if err != nil {
 		return nil, &stepError{"tcp", "unreachable", err}
@@ -166,6 +173,10 @@ func isNetwork(err error) bool {
 // conexión con el bind de la cuenta de servicio (§8.6.2). Devuelve el último error si ninguna
 // responde.
 func (s *Service) connect(ctx context.Context, c config) (*goldap.Conn, string, error) {
+	// Todos los controladores juntos tienen connectBudget: así el login responde "no se pudo
+	// contactar el directorio" antes de que el servidor HTTP corte la respuesta (60 s).
+	ctx, cancel := context.WithTimeout(ctx, connectBudget)
+	defer cancel()
 	s.mu.Lock()
 	last := s.last
 	s.mu.Unlock()

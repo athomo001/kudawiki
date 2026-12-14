@@ -810,7 +810,8 @@ func TestHealthViews(t *testing.T) {
 		}
 	}
 	global := f.do("super", "GET", "/api/admin/health", "")
-	if global.Code != http.StatusOK || !strings.Contains(global.Body.String(), "no/existe") || !strings.Contains(global.Body.String(), "otra/rota") {
+	if global.Code != http.StatusOK || !strings.Contains(global.Body.String(), "no/existe") || !strings.Contains(global.Body.String(), "otra/rota") ||
+		!strings.Contains(global.Body.String(), `"area_name":"TI"`) { // el nombre, no solo el slug (KU-07)
 		t.Errorf("global health: %d %s", global.Code, global.Body)
 	}
 	if w := f.do("adminTI", "GET", "/api/admin/health", ""); w.Code != http.StatusNotFound {

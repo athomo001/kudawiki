@@ -18,9 +18,7 @@ func Seal(key, plaintext, aad []byte) ([]byte, error) {
 		return nil, err
 	}
 	nonce := make([]byte, aead.NonceSize(), aead.NonceSize()+len(plaintext)+aead.Overhead())
-	if _, err := rand.Read(nonce); err != nil {
-		return nil, err
-	}
+	rand.Read(nonce) // desde Go 1.24 nunca falla: sin aleatoriedad, el programa se detiene
 	return aead.Seal(nonce, nonce, plaintext, aad), nil
 }
 

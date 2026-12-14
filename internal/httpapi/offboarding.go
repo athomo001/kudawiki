@@ -1,21 +1,11 @@
 package httpapi
 
 import (
-	"context"
 	"net/http"
 	"time"
 
-	"github.com/athomo001/kudawiki/internal/offboarding"
 	"github.com/go-chi/chi/v5"
 )
-
-// offboardingService es la baja de usuarios y el superadmin desde el panel (§8.4, B15).
-type offboardingService interface {
-	Plan(ctx context.Context, actorID, userID string) (offboarding.Plan, error)
-	Start(ctx context.Context, actorID, userID string, receivers map[string]string, now bool) (offboarding.Outcome, error)
-	Reactivate(ctx context.Context, actorID, userID string) error
-	SetSuperadmin(ctx context.Context, actorID, userID string, on bool) error
-}
 
 // offboardingRoutes cuelgan de /api/admin: solo el superadmin, y el resto ve el 404 uniforme.
 // Iniciar la baja desactiva la cuenta y puede completarla en el acto: pide reautenticarse (§8.2).

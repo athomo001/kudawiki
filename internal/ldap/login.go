@@ -6,6 +6,7 @@ import (
 	"errors"
 	"regexp"
 	"strings"
+	"time"
 
 	goldap "github.com/go-ldap/ldap/v3"
 	"github.com/oklog/ulid/v2"
@@ -22,6 +23,14 @@ import (
 type areaMembers interface {
 	SyncDirectory(ctx context.Context, userID string, grants []repo.DirectoryGrant) error
 }
+
+// Contraseñas que la wiki prueba contra una misma persona del directorio, la escriba como la
+// escriba (ana, EMPRESA\ana, el correo): cada fallo suma al bloqueo de la cuenta en AD, cuyo
+// umbral suele ser 5 o 10. Con 4, la wiki nunca bloquea una cuenta de la red (revisión KL-01).
+const (
+	maxBinds   = 4
+	bindWindow = 15 * time.Minute
+)
 
 // adData es el código "data" que AD pone en el mensaje de un bind fallido (§8.6.2).
 var adData = regexp.MustCompile(`(?i)\bdata ([0-9a-f]{3,8})\b`)
@@ -94,6 +103,9 @@ func (s *Service) Login(ctx context.Context, login, password string) (repo.User,
 	groups, err := memberships(conn, c, e)
 	if err != nil {
 		s.log.Warn("ldap login: groups", "dn", e.DN, "err", err)
+		if errors.Is(err, errTokenGroupsDenied) {
+			s.failed("tokengroups_denied") // es de la configuración: se ve en el estado del panel
+		}
 		return repo.User{}, auth.ErrDirectoryUnavailable
 	}
 	mappings, err := s.store.LDAPMappings(ctx)
@@ -180,14 +192,21 @@ func (s *Service) findUser(conn *goldap.Conn, c config, filter, base string, sco
 // la conexión, y la de la cuenta de servicio sigue leyendo los grupos. Es el único lugar por
 // donde pasa la contraseña.
 func (s *Service) bind(ctx context.Context, c config, url, dn, password string) error {
+	key := strings.ToLower(dn)
+	if _, retry := s.binds.Take(key, maxBinds, bindWindow); retry > 0 {
+		s.log.Info("ldap bind not attempted", "dn", dn, "reason", "too many failures")
+		return auth.RateLimitedError{RetryAfter: retry}
+	}
 	conn, err := c.dial(ctx, url, &peer{})
 	if err != nil {
+		s.binds.GiveBack(key) // no se probó la contraseña: no suma en AD
 		return auth.ErrDirectoryUnavailable
 	}
 	defer conn.Close()
 	err = conn.Bind(dn, password)
 	switch {
 	case err == nil:
+		s.binds.Forget(key)
 		return nil
 	case goldap.IsErrorWithCode(err, goldap.LDAPResultInvalidCredentials):
 		// AD responde "credenciales inválidas" también a cuentas bloqueadas o vencidas y lo
@@ -204,6 +223,7 @@ func (s *Service) bind(ctx context.Context, c config, url, dn, password string) 
 		}
 		return auth.ErrInvalidCredentials
 	case isNetwork(err):
+		s.binds.GiveBack(key)
 		return auth.ErrDirectoryUnavailable
 	}
 	s.log.Warn("ldap bind failed", "dn", dn, "err", err)
@@ -309,7 +329,7 @@ func (s *Service) photo(ctx context.Context, userID string, raw []byte) {
 	if len(raw) == 0 {
 		return
 	}
-	png, err := auth.AvatarPNG(raw)
+	png, err := auth.AvatarPNG(ctx, raw)
 	if err != nil {
 		s.log.Warn("ldap photo ignored", "user", userID, "err", err)
 		return

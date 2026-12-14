@@ -89,7 +89,7 @@ func TestHeadingIDsMatchGoldmark(t *testing.T) {
 	ids := func(s string) []string {
 		var out []string
 		for _, part := range strings.Split(s, `id="`)[1:] {
-			out = append(out, part[:strings.IndexByte(part, '"')])
+			out = append(out, strings.TrimPrefix(part[:strings.IndexByte(part, '"')], HeadingIDPrefix))
 		}
 		return out
 	}

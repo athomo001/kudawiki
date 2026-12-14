@@ -1,11 +1,8 @@
 package httpapi
 
 import (
-	"context"
 	"net/http"
-	"os"
 
-	"github.com/athomo001/kudawiki/internal/backup"
 	"github.com/athomo001/kudawiki/internal/backups"
 	"github.com/go-chi/chi/v5"
 )
@@ -13,17 +10,6 @@ import (
 // Respaldos (SPEC §13.3, F8-B): la configuración del respaldo diario, la lista, "Respaldar
 // ahora" y "Borrar todo", solo del superadmin. Respaldar y borrar tardan más que una petición:
 // responden 202 y la pantalla vuelve a pedir el estado hasta que terminan.
-
-// backupsService es Administración → Respaldos.
-type backupsService interface {
-	State(ctx context.Context) (backups.State, error)
-	Update(ctx context.Context, actorID string, p backups.Patch) (backups.Settings, error)
-	RunNow(ctx context.Context) error
-	Reset(ctx context.Context, keep, confirm string) error
-	Delete(ctx context.Context, name string) error
-	Find(name string) (backup.Entry, error)
-	Download(ctx context.Context, name string) (*os.File, backup.Entry, error)
-}
 
 func (a api) backupAdminRoutes(r chi.Router) {
 	r.With(noStore).Get("/backups", a.getBackups)

@@ -95,6 +95,17 @@
     else view?.dispatch(view.state.replaceSelection(text));
   }
 
+  // Inserta un archivo; con select, deja elegido el texto alternativo de la imagen para escribir
+  // la descripción encima (revisión KC-02). En el modo visual solo se inserta.
+  function writeMedia(f: Upload, after: string, select: boolean) {
+    const text = mediaMarkdown(f) + after;
+    const from = view?.state.selection.main.from ?? 0;
+    writeHere(text);
+    if (select && view && mode !== 'visual' && text.startsWith('![')) {
+      view.dispatch({ selection: { anchor: from + 2, head: from + text.indexOf('](') } });
+    }
+  }
+
   let title = $state('');
   // Ruta de la página: en una nueva es dónde se crea; en una existente, cambiarla la mueve al
   // guardar, con sus subpáginas, igual que "Mover" en el lector (SPEC §4.1).
@@ -201,7 +212,7 @@
         const body = new FormData();
         body.append('file', file);
         const m = await api<Upload>('POST', `/w/${area.slug}/media`, body);
-        writeHere(`${mediaMarkdown(m)}\n`);
+        writeMedia(m, '\n', files.length === 1);
       } catch (e) {
         error = errorText(codeOf(e));
       }
@@ -241,6 +252,23 @@
   // publicar. Mientras no se decide qué hacer con un borrador viejo, el autoguardado no lo pisa.
   let recover = $state<Draft | null>(null);
   let pending = $state<DraftRef[]>([]);
+  // Si no se pudo saber si hay un borrador guardado, el autoguardado no arranca: lo pisaría sin
+  // ofrecer recuperarlo (revisión KQ-08). Un 404 es lo normal: no hay nada sin publicar.
+  let draftsUnknown = $state(false);
+  let opened: Page | undefined; // la página tal como se abrió, para comparar con su borrador
+
+  function checkDrafts() {
+    draftsUnknown = false;
+    const p = opened;
+    const req = p
+      ? api<Draft>('GET', `/w/${area.slug}/drafts/${p.slug}`).then((d) => {
+          if (d.title !== p.title || d.markdown !== p.markdown) recover = d;
+        })
+      : api<DraftRef[]>('GET', `/w/${area.slug}/drafts`).then((list) => {
+          pending = list;
+        });
+    req.catch((e) => (draftsUnknown = !(e instanceof ApiError && e.status === 404)));
+  }
   let published = $state(0); // revisión publicada al abrir: avisa si el borrador quedó atrás
   const needsPath = $derived(autosaves && !slug && !slugPattern.test(path.trim()) && !!(title.trim() || markdown.trim()));
 
@@ -248,7 +276,7 @@
 
   function autosave() {
     const to = target;
-    if (!autosaves || closed || busy || saving || recover || !view || !slugPattern.test(to)) return;
+    if (!autosaves || closed || busy || saving || recover || draftsUnknown || !view || !slugPattern.test(to)) return;
     if (draftKey() === lastKey || pending.some((d) => d.slug === to) || !(title.trim() || markdown.trim())) return;
     const key = draftKey();
     const prev = draftSlug;
@@ -259,7 +287,7 @@
         savedAt = new Date().toISOString();
         draftFailed = false;
         // En una página nueva la ruta es la clave: si cambió, el borrador de la ruta vieja sobra.
-        if (prev && prev !== to) await api('DELETE', `/w/${area.slug}/drafts/${prev}`).catch(() => {});
+        if (prev && prev !== to) await api('DELETE', `/w/${area.slug}/drafts/${prev}`).catch(() => {}); // ignorado: sobra: si queda, es un borrador más en la lista
       })
       .catch(() => {
         draftFailed = true;
@@ -303,7 +331,7 @@
   async function discard() {
     closed = true;
     await saving;
-    if (draftSlug) await api('DELETE', `/w/${area.slug}/drafts/${draftSlug}`).catch(() => {});
+    if (draftSlug) await api('DELETE', `/w/${area.slug}/drafts/${draftSlug}`).catch(() => {}); // ignorado: ya descartado: si queda, es un borrador más en la lista
     navigate(back);
   }
 
@@ -336,7 +364,7 @@
     const to = path.trim();
     if (slug || proposal || !slugPattern.test(to)) return;
     clearTimeout(approvalTimer);
-    approvalTimer = setTimeout(() => checkApproval(to).catch(() => {}), 300);
+    approvalTimer = setTimeout(() => checkApproval(to).catch(() => {}), 300); // ignorado: solo cambia el texto del botón: el servidor decide al guardar
   });
 
   // Vista previa con el mismo render del servidor, 300 ms después de dejar de escribir (SPEC §4.2).
@@ -474,7 +502,7 @@
   async function pickFile(f: MediaFile) {
     browsing = false;
     if (!view) return;
-    writeHere(mediaMarkdown(f));
+    writeMedia(f, '', true);
     await tick();
     view.focus();
   }
@@ -528,12 +556,10 @@
       path = new URLSearchParams(route.query).get('path') ?? '';
       mount('');
       lastKey = draftKey();
-      api<DraftRef[]>('GET', `/w/${area.slug}/drafts`)
-        .then((list) => (pending = list))
-        .catch(() => {});
+      checkDrafts();
       api<Template[]>('GET', `/w/${area.slug}/templates`)
         .then((list) => (templates = list))
-        .catch(() => {});
+        .catch(() => {}); // ignorado: sin plantillas se escribe desde cero
     } else {
       api<Page>('GET', `/w/${area.slug}/pages/${slug}`)
         .then((p) => {
@@ -548,10 +574,8 @@
           mount(p.markdown);
           lastKey = draftKey();
           watchPresence(p.slug);
-          // Un 404 es lo normal: no hay nada sin publicar.
-          api<Draft>('GET', `/w/${area.slug}/drafts/${p.slug}`)
-            .then((d) => (d.title !== p.title || d.markdown !== p.markdown) && (recover = d))
-            .catch(() => {});
+          opened = p;
+          checkDrafts();
           return checkApproval(p.slug).then((open) => {
             // Con una propuesta abierta en esta página se sigue desde ella y no desde lo publicado:
             // partir de la página perdería la vuelta anterior al sumar el envío (§5.2).
@@ -624,6 +648,12 @@
   </header>
 
   {#if othersText}<p class="editor-note editor-presence" role="status"><Icon name="people" size={16} /> {othersText}</p>{/if}
+  {#if draftsUnknown}
+    <p class="editor-note" role="alert">
+      {t('editor.drafts_unknown')}
+      <button type="button" class="link" onclick={checkDrafts}>{t('common.retry')}</button>
+    </p>
+  {/if}
   {#if recover}
     {@const d = recover}
     <div class="editor-note draft-note">
