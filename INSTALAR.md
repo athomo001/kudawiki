@@ -193,9 +193,24 @@ docker compose up -d
 | El mensaje dice | Qué pasó | Qué hacer |
 | :--- | :--- | :--- |
 | `there is no wiki here` | No hay base ni llave: falta `init`, o se borraron los volúmenes | `docker compose stop`, `docker compose run --rm init` y `docker compose up -d`. Si había una wiki, después [restaurar su respaldo](#pasar-la-wiki-a-otro-servidor) con su `master.key` |
-| `its master key … is missing` | Está la base, falta la llave | Devolver la copia de `master.key` a `/keys`. `init` no sirve: se niega, porque una llave nueva no abre esa base |
+| `its master key … is missing` | Está la base, falta la llave | Devolver la llave, como se explica abajo. `init` no sirve: se niega, porque una llave nueva no abre esa base |
 | `the database … is missing` | Está la llave, falta la base | `docker compose run --rm kudawiki restore /data/backups/<archivo>.tar.zst` |
-| `the master key does not belong to this database` | La llave es de otra instalación | Poner la de esta |
+| `the master key does not belong to this database` | La llave es de otra instalación | Poner la de esta, como se explica abajo |
+
+**Devolver la llave.** El servicio monta `/keys` de solo lectura, así que `docker cp` no puede
+escribir ahí. Con `master.key` en la carpeta actual:
+
+```sh
+docker compose stop kudawiki
+docker run --rm -v kudawiki_keys:/keys -v "${PWD}:/copia:ro" alpine install -o 65532 -g 65532 -m 400 /copia/master.key /keys/master.key
+docker compose up -d
+```
+
+Si se repartió en partes, se reconstruye pegando las que hagan falta, una por línea, y una línea vacía:
+
+```sh
+docker compose run --rm --entrypoint /kudawiki init masterkey combine
+```
 
 Un respaldo de otra wiki restaurado desde el panel no necesita guardar la llave de origen: al
 restaurarlo, sus secretos quedan cifrados con la llave de este servidor, y con esa arranca siempre.

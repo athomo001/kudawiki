@@ -246,6 +246,7 @@ func runInit(ctx context.Context, cfg config.Config, email, name string) error {
 	if err := initDB(ctx, cfg, email, name, password); err != nil {
 		// La base no existía al empezar (se miró arriba): la que quedó a medias es de esta corrida.
 		for _, f := range []string{cfg.MasterKeyFile, cfg.DBPath(), cfg.DBPath() + "-wal", cfg.DBPath() + "-shm"} {
+			// #nosec G703 -- ruta de la configuración que da quien opera la CLI, no un usuario de la wiki
 			os.Remove(f)
 		}
 		return consoleError(err, cfg)
@@ -272,7 +273,7 @@ func checkInstalled(cfg config.Config) error {
 			"run init and then restore a backup from the panel, with the master.key of that wiki", cfg.DBPath(), cfg.MasterKeyFile)
 	case noKey:
 		return fmt.Errorf("the database %s exists but its master key %s is missing: "+
-			"put your copy of master.key back there, or rebuild it with `kudawiki masterkey combine`; init cannot recreate it",
+			"put your copy of master.key back there, or rebuild it with `kudawiki masterkey combine`; init cannot recreate it (Docker: the steps are in INSTALAR.md, \"Si la wiki no arranca\")",
 			cfg.DBPath(), cfg.MasterKeyFile)
 	case keyErr != nil:
 		return keyErr
@@ -285,6 +286,7 @@ func checkInstalled(cfg config.Config) error {
 
 // exists da por presente lo que no se puede mirar (permisos): solo falta lo que seguro no está.
 func exists(path string) bool {
+	// #nosec G703 -- ruta de la configuración que da quien opera la CLI, no un usuario de la wiki
 	_, err := os.Stat(path)
 	return !errors.Is(err, os.ErrNotExist)
 }
