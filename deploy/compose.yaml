@@ -1,4 +1,4 @@
-# Kudawiki en un solo contenedor (SPEC §13.11), con la imagen firmada de ghcr.io. Los valores
+# Kudawiki en un solo contenedor, con la imagen firmada de ghcr.io. Los valores
 # salen de .env, al lado de este archivo (copia de .env.example; compose lo lee solo). Manual
 # completo: README.md de esta carpeta.
 #   Primera vez:  docker compose pull && docker compose run --rm init   # pide la contraseña
@@ -11,10 +11,10 @@
 # Sin esto, compose toma el nombre de la carpeta ("deploy") para el contenedor y los volúmenes.
 name: kudawiki
 
-# Lo mismo en los dos servicios. Endurecimiento de §21.2.6: solo lectura salvo /data, sin
+# Lo mismo en los dos servicios. Endurecimiento: solo lectura salvo /data, sin
 # capacidades ni escalada de privilegios, /tmp en memoria y un tope de procesos.
 x-kudawiki: &kudawiki
-  # "1" sigue la última 1.x, que se puede saltar sin pasos intermedios (§13.9); una versión
+  # "1" sigue la última 1.x, que se puede saltar sin pasos intermedios; una versión
   # exacta (1.0.0) deja las actualizaciones a mano. "dev" es la imagen de `make image`.
   image: ghcr.io/athomo001/kudawiki:${KUDAWIKI_VERSION:-1}
   read_only: true
@@ -28,7 +28,7 @@ services:
     <<: *kudawiki
     container_name: kudawiki
     restart: unless-stopped
-    # Por defecto solo en la máquina: afuera se llega por el proxy inverso con TLS (SPEC §21.2.1).
+    # Por defecto solo en la máquina: afuera se llega por el proxy inverso con TLS.
     # Con el TLS de la propia wiki (KUDAWIKI_TLS_* en .env), KUDAWIKI_BIND=0.0.0.0 la abre a la red.
     # KUDAWIKI_PORT es el puerto del servidor; adentro del contenedor sigue siendo 8080, con o sin TLS.
     ports: ["${KUDAWIKI_BIND:-127.0.0.1}:${KUDAWIKI_PORT:-8080}:8080"]
@@ -39,7 +39,7 @@ services:
         required: false
     environment:
       KUDAWIKI_BASE_URL: ${KUDAWIKI_BASE_URL:-http://localhost:8080}
-      # Detrás de un proxy inverso que termina TLS (SPEC §21.2.1).
+      # Detrás de un proxy inverso que termina TLS.
       KUDAWIKI_TRUST_PROXY: ${KUDAWIKI_TRUST_PROXY:-false}
     volumes:
       - data:/data
@@ -50,7 +50,7 @@ services:
     # Los 10 s de Docker cortan un respaldo a medias; 60 s, como la unidad systemd.
     stop_grace_period: 60s
     # Sin tope, el log de Docker crece hasta llenar el disco. Si audit.forward es stdout y ese log
-    # es la copia externa de la auditoría (§11), hay que mandarlo fuera antes de que rote.
+    # es la copia externa de la auditoría, hay que mandarlo fuera antes de que rote.
     logging:
       driver: json-file
       options:
@@ -63,7 +63,7 @@ services:
     profiles: [init]
     entrypoint: ["/kudawiki", "init"]
     environment:
-      # base_url también aquí: decide si la política de contraseñas es la de desarrollo (SPEC §8.1).
+      # base_url también aquí: decide si la política de contraseñas es la de desarrollo.
       KUDAWIKI_BASE_URL: ${KUDAWIKI_BASE_URL:-http://localhost:8080}
       KUDAWIKI_INIT_EMAIL: ${KUDAWIKI_INIT_EMAIL:-}
       KUDAWIKI_INIT_NAME: ${KUDAWIKI_INIT_NAME:-}

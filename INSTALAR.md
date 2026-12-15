@@ -1,12 +1,25 @@
-# Instalar Kudawiki con Docker
+# Instalar Kudawiki
 
-Kudawiki corre en **un solo contenedor**, con la base de datos y la interfaz adentro. Cada versión
-publica una imagen firmada en `ghcr.io/athomo001/kudawiki` para Linux amd64 y arm64, así que no
-hace falta clonar el repositorio ni compilar: bastan los dos archivos de esta carpeta,
-`compose.yaml` y `.env.example`.
+Kudawiki corre en **un solo contenedor Docker**, con la base de datos y la interfaz adentro: no hace
+falta base de datos, proxy ni servicio aparte, ni internet. Cada versión publica una imagen firmada
+en `ghcr.io/athomo001/kudawiki` para Linux amd64 y arm64.
 
-**Se necesita:** Linux con Docker Engine y Compose v2 (`docker compose version`), un nombre con
-TLS para entrar desde la red (paso 5) y la hora del servidor sincronizada por NTP.
+## Elegir cómo instalar
+
+| Forma | Para qué | Dónde quedan los archivos |
+| :--- | :--- | :--- |
+| **[Docker, sin clonar](#1-bajar-los-archivos)** (recomendada) | Producción en Linux | Una carpeta que creas tú (`/opt/kudawiki`), con `compose.yaml` y `.env` bajados del release |
+| [Docker en Windows](#en-windows) | Probar en un PC | Igual: una carpeta que creas tú |
+| [Docker desde el código fuente](#desde-el-código-fuente) | Probar cambios que todavía no tienen versión | La carpeta `deploy/` del repositorio clonado |
+| [systemd, sin Docker](#con-systemd-sin-docker) | Servidores donde no hay Docker | `/usr/local/bin/kudawiki` y `/etc/kudawiki/` |
+
+> [!IMPORTANT]
+> Todos los comandos `docker compose` de este manual se corren **en la carpeta donde está
+> `compose.yaml`**: la que creaste, o `deploy/` si clonaste el repositorio. En otra carpeta Docker
+> responde `no configuration file provided`.
+
+**Se necesita:** Docker Engine con Compose v2 (`docker compose version`), un nombre con TLS para
+entrar desde la red (paso 5) y la hora del servidor sincronizada por NTP.
 
 ## 1. Bajar los archivos
 
@@ -70,6 +83,12 @@ docker compose exec kudawiki /kudawiki version
 
 `init` se corre una sola vez: con una base ya creada se niega.
 
+**Si `up` falla con `ports are not available`** (en Windows: `bind: Solo se permite un uso de cada
+dirección de socket`), otro programa ya usa el puerto 8080. En `.env`, cambiar `KUDAWIKI_PORT` a uno
+libre y poner el mismo en `KUDAWIKI_BASE_URL` (por ejemplo `KUDAWIKI_PORT=8090` y
+`KUDAWIKI_BASE_URL=http://localhost:8090`), y repetir `docker compose up -d`. Quién lo ocupa:
+`ss -ltnp | grep :8080` en Linux, `netstat -ano | findstr :8080` en Windows.
+
 **La llave maestra hay que sacarla del servidor ahora.** Queda en el volumen `kudawiki_keys`, y sin
 ella los documentos sellados y los secretos guardados no se recuperan, ni siquiera desde un
 respaldo (los respaldos no la llevan, a propósito). Lo recomendado es repartirla en partes entre
@@ -81,8 +100,7 @@ docker compose exec kudawiki /kudawiki masterkey split --shares 5 --threshold 3
 
 O guardar el archivo entero, fuera del servidor: `docker cp kudawiki:/keys/master.key .` lo copia
 a la carpeta actual, y de ahí se lleva con `scp` o WinSCP. Es un archivo, no una contraseña, y la
-wiki no lo deja descargar: hace falta también para pasar la wiki a otro servidor. Detalles en
-[docs/operacion/respaldos-y-recuperacion.md](../docs/operacion/respaldos-y-recuperacion.md#sacar-la-master_key-del-servidor).
+wiki no lo deja descargar: hace falta también para [pasar la wiki a otro servidor](#pasar-la-wiki-a-otro-servidor).
 
 Después: entrar con el superadmin, activar el segundo factor en *Mi perfil* y correr
 `docker compose exec kudawiki /kudawiki doctor --security` para ver qué falta.
@@ -105,7 +123,7 @@ En `.env`, `KUDAWIKI_BASE_URL=https://wiki.empresa.cl` y `KUDAWIKI_TRUST_PROXY=t
 si no, cualquiera podría inventar su IP.
 
 **Sin proxy, con el TLS de la propia wiki.** Se ponen `cert.pem` (con la cadena) y `key.pem` en
-`deploy/tls/`, la llave legible para el usuario del contenedor
+una carpeta `tls/` junto a `compose.yaml` (en un clon, `deploy/tls/`), la llave legible para el usuario del contenedor
 (`sudo chown 65532 tls/key.pem && sudo chmod 600 tls/key.pem`), y en `.env`:
 
 ```sh
@@ -147,7 +165,11 @@ docker compose exec kudawiki /kudawiki admin unlock ana@acme.cl  # si nadie pued
 
 Los respaldos quedan en `/data/backups`, en el mismo volumen que los datos: sin un destino externo
 configurado (*Administración → Respaldos*), copiarlos fuera del servidor es tarea de quien opera.
-Para restaurar uno, con el servicio detenido:
+
+Para restaurar, lo más simple es el panel: *Administración → Respaldos*, en el respaldo
+*Restaurar → Restaurar ahora*. La wiki revisa el respaldo, se reinicia y lo restaura; lo que había
+queda guardado en `before-restore-<hora>`. Uno sacado de otro lado se sube con *Elegir archivo y
+subir…*. Por consola, con el servicio detenido:
 
 ```sh
 docker compose stop kudawiki
@@ -192,11 +214,114 @@ imagen sale con varios nombres:
 `kudawiki-pre-migrate-…` como arriba y después se vuelve a la versión anterior. Una versión vieja
 se niega a arrancar contra una base más nueva.
 
-## Probar una imagen propia
+## Pasar la wiki a otro servidor
 
-Con el repositorio clonado, `make image` construye `ghcr.io/athomo001/kudawiki:dev` con lo que hay
-en el disco. Con `KUDAWIKI_VERSION=dev` en `deploy/.env`, `docker compose up -d` usa esa.
+Para llevar una wiki a otro servidor (o a un equipo de pruebas) con todo, cuentas y contraseñas
+incluidas, hacen falta un respaldo y el `master.key` de la wiki de origen. El `master.key` es un
+archivo de 32 bytes que crea `init`. No es una contraseña: no se puede inventar ni descargar desde
+la wiki. Se copia desde el servidor:
+
+```sh
+docker cp kudawiki:/keys/master.key .
+```
+
+1. En la de origen: *Administración → Respaldos → Respaldar ahora* y *Descargar*. Copiar su
+   `master.key` como arriba.
+2. En la de destino, ya instalada con su propio `init`: *Respaldos → Elegir archivo y subir…* y,
+   en ese respaldo, *Restaurar → Restaurar ahora*.
+3. Como viene de otra instalación, el panel pide el `master.key` de origen: se elige el archivo. La
+   wiki re-cifra el respaldo con su propia llave (la de origen se usa en memoria y no se guarda),
+   se reinicia y vuelve con todo.
+4. Se entra con las cuentas de la de origen. Borrar la copia del `master.key`.
+
+## En Windows
+
+Con Docker Desktop, en PowerShell. Sirve para probar; para producción, Linux.
+
+```powershell
+mkdir kudawiki; cd kudawiki
+curl.exe -fsSLO https://github.com/athomo001/kudawiki/releases/latest/download/compose.yaml
+curl.exe -fsSL https://github.com/athomo001/kudawiki/releases/latest/download/env.example -o .env
+notepad .env                   # la URL (http://localhost:8080) y el primer superadmin
+docker compose pull
+docker compose run --rm init
+docker compose up -d
+```
+
+`docker cp kudawiki:/keys/master.key .` funciona igual. Si el puerto está ocupado, ver el paso 4.
+
+## Desde el código fuente
+
+Aquí los archivos de Docker ya vienen en el repositorio, en `deploy/`: no se bajan del release, y
+los comandos `docker compose` se corren desde esa carpeta. Sirve para correr una imagen armada en la propia máquina, con código que todavía no tiene versión. Solo
+hace falta Docker y Git: Node, pnpm y Go corren dentro del build. `docker build` usa el código de
+la carpeta actual y no descarga la imagen publicada; `ghcr.io/athomo001/kudawiki:dev` es solo el
+nombre que se le pone, el que busca `compose.yaml` con `KUDAWIKI_VERSION=dev`.
+
+```sh
+git clone https://github.com/athomo001/kudawiki.git && cd kudawiki
+docker build -t ghcr.io/athomo001/kudawiki:dev .   # o make image, que agrega los avisos de licencia
+cd deploy
+cp .env.example .env           # en PowerShell: Copy-Item .env.example .env
+```
+
+En `.env`: `KUDAWIKI_VERSION=dev`, la URL, el puerto y el primer superadmin. Luego, **sin
+`pull`** (buscaría `dev` en GitHub):
+
+```sh
+docker compose run --rm init   # solo la primera vez
+docker compose up -d
+```
+
+**Actualizar** una instalación desde el código fuente, desde la raíz del clon:
+
+```sh
+git pull                                             # o una versión fija: git fetch --tags && git checkout v1.8.0
+docker build -t ghcr.io/athomo001/kudawiki:dev .
+cd deploy                                            # comparar .env con .env.example por si hay variables nuevas
+docker compose run --rm kudawiki migrate --dry-run   # qué cambia en la base, sin tocarla
+docker compose up -d                                 # respalda la base antes de migrar y arranca con la imagen nueva
+```
+
+Los datos y las llaves están en los volúmenes y no se tocan al rearmar la imagen. `version` dice
+`dev`; para que diga la versión, `docker build --build-arg VERSION=1.8.0 …`.
+
+## Con systemd, sin Docker
+
+Con el binario de [Releases](https://github.com/athomo001/kudawiki/releases)
+(`kudawiki-linux-amd64` o `-arm64`) y la unidad [`deploy/kudawiki.service`](deploy/kudawiki.service),
+que ya viene endurecida. Como root:
+
+```sh
+useradd --system --home-dir /var/lib/kudawiki --shell /usr/sbin/nologin kudawiki
+install -d -o kudawiki -g kudawiki -m 0700 /var/lib/kudawiki
+install -d -o kudawiki -g kudawiki -m 0750 /etc/kudawiki
+install -m 0755 kudawiki-linux-amd64 /usr/local/bin/kudawiki
+```
+
+`/etc/kudawiki/kudawiki.yaml`, lo mínimo:
+
+```yaml
+base_url: https://wiki.empresa.cl
+listen: 127.0.0.1:8080
+trust_proxy: true          # con un proxy delante que termina el TLS; sin proxy, false y tls.cert_file / tls.key_file
+```
+
+```sh
+sudo -u kudawiki KUDAWIKI_INIT_EMAIL=ti@empresa.cl KUDAWIKI_INIT_NAME="Mesa de TI" \
+  /usr/local/bin/kudawiki init --config /etc/kudawiki/kudawiki.yaml
+chown root:kudawiki /etc/kudawiki && chmod 0400 /etc/kudawiki/*.key
+curl -fsSL https://raw.githubusercontent.com/athomo001/kudawiki/main/deploy/kudawiki.service \
+  -o /etc/systemd/system/kudawiki.service
+systemctl daemon-reload && systemctl enable --now kudawiki
+```
+
+`init` escribe las llaves en `/etc/kudawiki`, por eso esa carpeta es del usuario `kudawiki` hasta
+ese paso; después queda de solo lectura. Los datos quedan en `/var/lib/kudawiki`. La consola es
+el mismo binario: `sudo -u kudawiki kudawiki <comando> --config /etc/kudawiki/kudawiki.yaml`. La
+llave maestra es `/etc/kudawiki/master.key`. Para el puerto 443 hace falta el proxy delante: la
+unidad no tiene capacidades.
 
 ---
 
-Para reportar una vulnerabilidad: [SECURITY.md](../SECURITY.md).
+Para reportar una vulnerabilidad: [SECURITY.md](SECURITY.md).

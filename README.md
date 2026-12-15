@@ -11,12 +11,9 @@
 
 <a href="https://github.com/sponsors/athomo001"><img src="https://img.shields.io/badge/Sponsor-GitHub%20Sponsors-ea4aaa?style=for-the-badge&logo=githubsponsors&logoColor=white" alt="Sponsor en GitHub Sponsors" /></a>
 
-[Releases](https://github.com/athomo001/kudawiki/releases) · [Instalar con Docker](deploy/README.md) · [Seguridad](SECURITY.md) · [Cambios](CHANGELOG.md) · [Fases](FASES.md) · [Licencia](LICENSE)
+[Instalar](INSTALAR.md) · [Seguridad y cifrado](SECURITY.md) · [Cambios](CHANGELOG.md) · [Releases](https://github.com/athomo001/kudawiki/releases) · [Licencia](LICENSE)
 
 </div>
-
-> [!NOTE]
-> **Camino a v1.0.** Las fases F1 a F8 están construidas y la auditoría interna con pentest no dejó hallazgos altos abiertos. La v1.0.0 sale sola con el próximo push a `main` que pase el CI (ver [Versiones](#versiones)). Antes de instalar en producción, leer [SECURITY.md](SECURITY.md) y el [manual de instalación](deploy/README.md).
 
 ## Qué es
 
@@ -62,7 +59,7 @@ Kudawiki es una **wiki corporativa ligera y autocontenida** para organizaciones 
 
 ### Documentos sellados
 
-- Cifrados con una contraseña propia del documento, distinta de la de la cuenta, junto con sus archivos.
+- Cifrados (XChaCha20-Poly1305) con una contraseña propia del documento, distinta de la de la cuenta, junto con sus archivos. Qué más se cifra y qué no: [SECURITY.md](SECURITY.md#qué-se-cifra).
 - Bóveda personal, acceso de emergencia con la llave maestra (auditado y avisado al autor) y marca de agua en lo más sensible.
 
 ### Identidad
@@ -74,154 +71,63 @@ Kudawiki es una **wiki corporativa ligera y autocontenida** para organizaciones 
 ### Administración
 
 - Auditoría con cadena de hashes, copia a syslog y paquete de evidencia para auditores.
-- Respaldos diarios con retención, copia cifrada a S3 y restauración que se prueba sola cada semana. Desde el panel se respalda, se descarga y se borra.
+- Respaldos diarios con retención, copia cifrada a S3 y restauración que se prueba sola cada semana. Desde el panel se respalda, se descarga, se sube, se restaura y se borra.
 - Salud del contenido, `doctor --security`, métricas para Prometheus.
 - Importa Wiki.js 2.x y carpetas Markdown; exporta un área completa.
 - Marca de la empresa, modos claro, oscuro y rosa, interfaz en español e inglés, y fuentes de lectura accesibles.
 
 ## Instalar
 
-Desde la imagen publicada en GitHub, sin clonar ni compilar. Se necesita Docker con Compose v2 en Linux (amd64 o arm64):
+Se necesita Docker con Compose v2. En Linux:
 
 ```sh
-mkdir kudawiki && cd kudawiki   # carpeta donde quedan compose.yaml y .env
+mkdir kudawiki && cd kudawiki
 curl -fsSLO https://github.com/athomo001/kudawiki/releases/latest/download/compose.yaml
 curl -fsSL https://github.com/athomo001/kudawiki/releases/latest/download/env.example -o .env
 chmod 600 .env                 # poner la URL y el correo y el nombre del primer superadmin
 docker compose pull
-docker compose run --rm init   # pide la contraseña: no se guarda en ningún archivo
+docker compose run --rm init   # pide la contraseña del superadmin
 docker compose up -d
 ```
 
-En Windows (PowerShell, con Docker Desktop) o desde un clon del repositorio, los mismos pasos desde la carpeta `deploy/`:
+Los comandos `docker compose` se corren siempre en la carpeta donde está `compose.yaml` (aquí, la que se acaba de crear; en un clon del repositorio, `deploy/`). Queda en <http://localhost:8080>. Después, sí o sí:
 
-```powershell
-cd deploy
-Copy-Item .env.example .env    # poner la URL y el correo y el nombre del primer superadmin
-docker compose pull
-docker compose run --rm init   # pide la contraseña: no se guarda en ningún archivo
-docker compose up -d
-```
+1. **Sacar la llave maestra del servidor** (`docker cp kudawiki:/keys/master.key .`) y guardarla en
+   otro lado. Sin ella no se abren los documentos sellados ni se puede llevar la wiki a otro servidor.
+2. Entrar, activar el segundo factor en *Mi perfil* y revisar *Administración → Salud*.
+3. Para usarla en red, publicarla con TLS detrás de un proxy.
 
-**Si `up` falla con `ports are not available` o `bind: Solo se permite un uso de cada dirección de socket`**, otro programa ya usa el puerto 8080. En `.env`, cambiar `KUDAWIKI_PORT` a uno libre y poner el mismo en `KUDAWIKI_BASE_URL` (por ejemplo `KUDAWIKI_PORT=8090` y `KUDAWIKI_BASE_URL=http://localhost:8090`), y repetir `docker compose up -d`. Para ver quién lo ocupa: `netstat -ano | findstr :8080` en Windows, `ss -ltnp | grep :8080` en Linux.
+Todo eso, más Windows, el puerto ocupado, instalar desde el código fuente, actualizar y volver
+atrás, está en **[INSTALAR.md](INSTALAR.md)**.
 
-Queda en <http://localhost:8080> (o en el puerto elegido). Para usarla en red se publica con TLS detrás de un proxy inverso, y la llave maestra se guarda fuera del servidor: sin ella, los documentos sellados no se pueden abrir. El manual completo, con la verificación de la firma, el proxy, la llave y cómo actualizar, está en **[deploy/README.md](deploy/README.md)**.
+## Uso diario
 
-La instalación trae el área **General**, para lo que toda la empresa tiene que leer: toda cuenta es lectora, también las que se creen después, y quien hizo `init` es su admin.
-
-### Desde el código fuente
-
-Con la imagen armada en la propia máquina en vez de la publicada: para probar cambios que todavía no tienen versión. Solo hace falta Docker; Node, pnpm y Go corren dentro del build. `docker build` arma la imagen con el código de la carpeta actual (el `.` del final) y no descarga nada: `ghcr.io/athomo001/kudawiki:dev` es solo el nombre que se le pone, el mismo que busca `compose.yaml` con `KUDAWIKI_VERSION=dev`.
+Casi todo se hace desde *Administración*: marca de la empresa, correo, directorio LDAP o Active
+Directory, respaldos (respaldar, descargar, subir y restaurar con un clic) y la auditoría. La
+consola es para lo que no se puede hacer desde la web:
 
 ```sh
-git clone https://github.com/athomo001/kudawiki.git && cd kudawiki
-docker build -t ghcr.io/athomo001/kudawiki:dev .   # o make image (agrega los avisos de licencia)
-cd deploy
-cp .env.example .env           # en PowerShell: Copy-Item .env.example .env
+docker compose exec kudawiki /kudawiki admin unlock ana@acme.cl         # nadie puede entrar
+docker compose exec kudawiki /kudawiki admin set-password ana@acme.cl   # cambiar una contraseña
+docker compose exec kudawiki /kudawiki doctor --security                # revisar la instalación
+docker compose exec kudawiki /kudawiki                                  # lista todos los comandos
 ```
 
-En `.env`, `KUDAWIKI_VERSION=dev` (la imagen recién armada) además de la URL, el puerto y el primer superadmin. Luego, sin `pull`, que buscaría `dev` en GitHub:
+**Actualizar** (en la carpeta del `compose.yaml`; la wiki respalda la base antes de migrar):
 
 ```sh
-docker compose run --rm init   # solo la primera vez
-docker compose up -d
+docker compose pull && docker compose up -d
 ```
 
-Después de cada cambio en el código: `docker build -t ghcr.io/athomo001/kudawiki:dev .` desde la raíz y `docker compose up -d` desde `deploy/`, que recrea el contenedor con la imagen nueva y conserva los datos.
+## Documentación
 
-### Actualizar
-
-En la carpeta donde está el `compose.yaml`:
-
-```sh
-docker compose pull                                  # la imagen nueva
-docker compose run --rm kudawiki migrate --dry-run   # qué cambia en la base, sin tocarla
-docker compose up -d                                 # respalda la base antes de migrar y arranca
-docker compose exec kudawiki /kudawiki version       # confirmar la versión
-```
-
-Si instalaste desde un clon del repositorio (por ejemplo `/opt/kudawiki`), antes de esos pasos trae el `compose.yaml` y el `.env.example` nuevos con `git pull` y, desde la carpeta `deploy/`, compara tu `.env` con `.env.example` por si hay variables nuevas. Leer las notas de la versión en [Releases](https://github.com/athomo001/kudawiki/releases) antes de actualizar; cómo volver atrás está en [deploy/README.md](deploy/README.md#actualizar).
-
-Si la instalación es **desde el código fuente** (imagen `dev`), no hay `pull`: se trae el código nuevo y se vuelve a armar la imagen. Desde la raíz del clon:
-
-```sh
-git pull                                             # o una versión fija: git fetch --tags && git checkout v1.7.0
-docker build -t ghcr.io/athomo001/kudawiki:dev .     # arma la imagen con el código nuevo
-cd deploy                                            # comparar .env con .env.example por si hay variables nuevas
-docker compose run --rm kudawiki migrate --dry-run   # qué cambia en la base, sin tocarla
-docker compose up -d                                 # respalda la base antes de migrar y arranca con la imagen nueva
-```
-
-En PowerShell son los mismos comandos. Los datos y las llaves están en los volúmenes y no se tocan al rearmar la imagen. `version` dice `dev`; para que diga la versión, `docker build --build-arg VERSION=1.7.0 …`.
-
-El contenedor se llama `kudawiki` y viene endurecido: solo lectura, sin privilegios ni capacidades, la llave montada aparte y de solo lectura, con límites de memoria y de procesos.
-
-## Versiones
-
-[Versionado semántico](https://semver.org/lang/es/), automático. Cuando un push a `main` pasa el CI, [`tag.yml`](.github/workflows/tag.yml) mira los commits desde la última versión:
-
-| Commit | Versión |
+| Para | Dónde |
 | :--- | :--- |
-| `feat!: …` o `BREAKING CHANGE:` en el cuerpo | Mayor: `1.4.2` → `2.0.0` |
-| `feat: …` | Menor: `1.4.2` → `1.5.0` |
-| `fix: …`, `perf: …` | Parche: `1.4.2` → `1.4.3` |
-| `docs:`, `chore:`, `ci:`, `test:`, `refactor:` | No genera versión |
-
-Cada versión publica un [release](https://github.com/athomo001/kudawiki/releases) con los binarios Linux, el SBOM, las sumas firmadas y unas notas que dicen si trae migraciones y si se puede saltar versiones. La imagen sale firmada en `ghcr.io/athomo001/kudawiki` como `1.4.2`, `1.4`, `1` y `latest`; `.env.example` usa `1`, que se actualiza dentro de la misma versión mayor sin pasos intermedios. `kudawiki version` dice qué versión corre.
-
-## Operación
-
-La consola va dentro del contenedor: `docker compose exec kudawiki /kudawiki <comando>`, y sin comando lista todos. Los de uso diario, respaldar y restaurar, están en [deploy/README.md](deploy/README.md#uso-diario):
-
-```sh
-docker compose exec kudawiki /kudawiki backup                        # respaldar ahora (el diario es a las 03:00)
-docker compose exec kudawiki /kudawiki doctor --security             # revisar la instalación
-docker compose exec kudawiki /kudawiki ldap sync --dry-run           # qué haría la sincronización con el directorio
-docker compose exec kudawiki /kudawiki admin unlock ana@acme.cl      # si nadie puede entrar
-docker compose exec kudawiki /kudawiki admin set-password ana@acme.cl
-```
-
-La marca de la empresa, el correo, el directorio LDAP o Active Directory y los respaldos fuera del servidor se configuran en *Administración*, con vista previa o prueba antes de guardar. Para reportar una vulnerabilidad: [SECURITY.md](SECURITY.md).
-
-## Desarrollo
-
-| Capa | Tecnología |
-| :--- | :--- |
-| Backend | Go (librería estándar + `chi`, `log/slog`) |
-| Markdown | `goldmark` + `bluemonday` + `chroma`; editor visual Milkdown |
-| Base de datos | SQLite en WAL + FTS5 (`modernc.org/sqlite`, sin CGO) |
-| Frontend | Svelte 5 + Vite, embebido con `go:embed`; Node 26 LTS y pnpm solo para el build |
-| Distribución | Binario único en un solo contenedor Docker; systemd como alternativa |
-
-| Comando | Qué hace |
-| :--- | :--- |
-| `make test` | Compila la UI con pnpm y corre los tests de Go (con `-race`). |
-| `make lint` · `make audit` | gofmt, vet, staticcheck · govulncheck, gosec y `pnpm audit`. |
-| `make e2e` | Playwright con Chrome contra el binario real: flujos y accesibilidad. |
-| `make image` | La imagen con lo que hay en el disco (`ghcr.io/athomo001/kudawiki:dev`); se prueba con `KUDAWIKI_VERSION=dev` en `deploy/.env`. |
-| `make load` | Prueba de carga con 50 000 páginas; deja el resultado en `docs/rendimiento.md`. |
-| `sh test/ldap/run.sh` | Pruebas contra Samba AD, OpenLDAP, 389 DS y FreeIPA en contenedores. |
-
-Los mensajes de commit van en español con el prefijo de [Conventional Commits](https://www.conventionalcommits.org/es/) (`feat:`, `fix:`, `docs:`…): ese prefijo decide la versión.
-
-## Estado
-
-| Fase | Estado |
-| :--- | :--- |
-| F0 · Diseño y especificación | 🟡 En curso |
-| F1 · Esqueleto | 🟡 Falta ver el CI verde en GitHub |
-| F2 · Wiki con aislamiento | ✅ Hecha |
-| F3 · Niveles, auditoría y respaldos | ✅ Hecha |
-| F4 · Propuestas y notificaciones | ✅ Hecha |
-| F5 · Espacio personal y vigencia | ✅ Hecha |
-| F6 · Identidad, AD y 2FA | ✅ Hecha |
-| F7 · Documentos sellados | ✅ Hecha |
-| F8 · Endurecimiento y v1.0 | ✅ Hecha (la etiqueta v1.0.0 sale con el próximo push) |
-| F8-B · Faltantes antes de v1.0 | ✅ Hecha |
-| F9 · Hardening (SOC 2, ISO 27701, ISO 27001) | ⚪ Análisis de brechas hecho; los pasos esperan aprobación |
-| F10 · Después de v1.0 | ⚪ Comentarios, PDF, gestión documental, MCP… |
-
-cambios en [CHANGELOG.md](CHANGELOG.md).
+| Instalar, publicar con TLS, actualizar, respaldos, pasar la wiki a otro servidor | [INSTALAR.md](INSTALAR.md) |
+| Qué se cifra y cómo, reportar una vulnerabilidad, verificar las descargas | [SECURITY.md](SECURITY.md) |
+| Qué trae cada versión | [CHANGELOG.md](CHANGELOG.md) y [Releases](https://github.com/athomo001/kudawiki/releases) |
+| Qué viene | [FASES.md](FASES.md) |
+| Desarrollar: stack, comandos, commits y versiones | [CONTRIBUTING.md](CONTRIBUTING.md) |
 
 ## El nombre
 

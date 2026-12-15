@@ -22,7 +22,7 @@ echo
 echo "## Antes de actualizar"
 echo
 if [[ -z $prev ]]; then
-  echo "- Instalación nueva: [deploy/README.md](https://github.com/$repo/blob/$tag/deploy/README.md)."
+  echo "- Instalación nueva: [INSTALAR.md](https://github.com/$repo/blob/$tag/INSTALAR.md)."
 else
   added=$(git diff --name-only --diff-filter=A "$prev" "$tag" -- internal/database/migrations)
   if [[ -n $added ]]; then
@@ -46,5 +46,5 @@ if [[ -f dist/IMAGE ]]; then
   cat dist/IMAGE
   echo '```'
   echo
-  echo "Cómo verificar su firma y actualizar: [deploy/README.md](https://github.com/$repo/blob/$tag/deploy/README.md#3-bajar-la-imagen-y-verificar-su-firma)."
+  echo "Cómo verificar su firma y actualizar: [INSTALAR.md](https://github.com/$repo/blob/$tag/INSTALAR.md#3-bajar-la-imagen-y-verificar-su-firma)."
 fi
