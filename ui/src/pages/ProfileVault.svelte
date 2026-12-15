@@ -47,8 +47,8 @@
 <Setting title={t(hasVault ? 'vault.rotate' : 'vault.create')} description={t(hasVault ? 'vault.rotate_warning' : 'profile.vault_desc')}>
   <form class="setting-fields" onsubmit={submit} autocomplete="off">
     <div class="field-pair">
-      <label class="field">{t(hasVault ? 'vault.new_key' : 'vault.key')} <input type="password" required minlength="12" autocomplete="new-password" bind:value={key} /></label>
-      <label class="field">{t('sealed.password_repeat')} <input type="password" required minlength="12" autocomplete="new-password" bind:value={repeat} /></label>
+      <label class="field">{t(hasVault ? 'vault.new_key' : 'vault.key')} <input type="password" required minlength="6" autocomplete="new-password" bind:value={key} /></label>
+      <label class="field">{t('sealed.password_repeat')} <input type="password" required minlength="6" autocomplete="new-password" bind:value={repeat} /></label>
     </div>
     {#if error}<p class="error" role="alert">{error}</p>{/if}
     <p class="form-actions"><button type="submit" class={hasVault ? 'secondary' : 'primary'} disabled={busy}>{t(hasVault ? 'vault.rotate' : 'vault.create')}</button></p>

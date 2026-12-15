@@ -28,7 +28,7 @@ import (
 var (
 	// ErrInvalid: datos que no sirven (ruta, título, tamaño) o una forma de abrir que no le toca.
 	ErrInvalid = errors.New("invalid_sealed")
-	// ErrPasswordShort: la contraseña del documento tiene menos de 12 caracteres (§6.1).
+	// ErrPasswordShort: la contraseña del documento tiene menos de 6 caracteres (§6.1).
 	ErrPasswordShort = errors.New("sealed_password_short")
 	ErrWrongPassword = errors.New("sealed_wrong_password")
 	// ErrLocked: el documento no está abierto en esta sesión (o pasaron 15 minutos sin usarlo).
@@ -37,7 +37,7 @@ var (
 	ErrReadOnly = errors.New("sealed_read_only")
 	// ErrConfirm: el borrado definitivo pide escribir BORRAR (§6.1).
 	ErrConfirm = errors.New("confirm_required")
-	// ErrVaultShort: la clave de bóveda tiene menos de 12 caracteres, como la de un documento.
+	// ErrVaultShort: la clave de bóveda tiene menos de 6 caracteres, como la de un documento.
 	ErrVaultShort = errors.New("vault_key_short")
 	// ErrNoVault: quien abre o recibe el acceso todavía no configuró su clave de bóveda (§6.3).
 	ErrNoVault = errors.New("vault_missing")
@@ -53,7 +53,7 @@ type RateLimitedError struct{ RetryAfter time.Duration }
 func (RateLimitedError) Error() string { return "rate_limited" }
 
 const (
-	minPassword = 12
+	minPassword = 6 // decisión del dueño (§6.1)
 	maxPassword = 1024
 	// unlockTTL: el documento abierto se cierra solo tras 15 minutos sin usarlo (§6.2).
 	unlockTTL = 15 * time.Minute

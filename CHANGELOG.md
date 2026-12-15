@@ -123,6 +123,7 @@ Lo que se haga desde aquí en adelante va en esta sección hasta la próxima ver
 - 29 skills y 8 agentes de terceros para el desarrollo (no entran al binario): Go idiomático (samber/cc-skills-golang, MIT), Svelte 5 oficial (sveltejs/mcp, MIT) y auditoría de seguridad, análisis estático y fuzzing (trailofbits/skills, CC-BY-SA-4.0). Cada una indica desde qué fase aplica, y las que chocan con el SPEC llevan un aviso de que mandan las reglas de Kudawiki.
 
 ### Cambiado
+- **La contraseña de un sellado pide 6 caracteres como mínimo, no 12** (§6.1, pedido del dueño). También la clave de bóveda, que sigue la misma regla. Los documentos ya sellados no cambian.
 - **El botón + de crear una página se nota más** (pedido del dueño). Va con los colores del menú invertidos y más grande, y muestra *Nueva página* al pasar el mouse o llegar con el teclado. El README explica los documentos sellados y cómo se hacen.
 - **Los sellados son solo de su autor** (§6, ADR-0016, pedido del dueño). Ningún admin los ve ni los abre, tampoco el superadmin.
   - Están en la sección **Sellados** del menú del área, en carpetas y aparte de las páginas. La ruta es de cada autor: puede repetir la de una página o la de un sellado de otra persona.

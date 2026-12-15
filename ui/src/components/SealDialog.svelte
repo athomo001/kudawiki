@@ -112,8 +112,8 @@
     </fieldset>
     {#if mode === 'password'}
       <div class="sealed-passwords">
-        <label class="field">{t('sealed.password')} <input type="password" required minlength="12" autocomplete="new-password" aria-describedby="sealed-password-hint" bind:value={password} /></label>
-        <label class="field">{t('sealed.password_repeat')} <input type="password" required minlength="12" autocomplete="new-password" bind:value={repeat} /></label>
+        <label class="field">{t('sealed.password')} <input type="password" required minlength="6" autocomplete="new-password" aria-describedby="sealed-password-hint" bind:value={password} /></label>
+        <label class="field">{t('sealed.password_repeat')} <input type="password" required minlength="6" autocomplete="new-password" bind:value={repeat} /></label>
       </div>
       <p id="sealed-password-hint" class="muted small">{t('sealed.password_hint')}</p>
       <div class="sealed-lost" role="note">

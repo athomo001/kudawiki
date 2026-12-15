@@ -230,10 +230,16 @@ func TestSealedGrants(t *testing.T) {
 		f.expect(t, who, "POST", doc+"/grants", `{"email":"`+email+`","permission":"`+perm+`"}`, code)
 	}
 
-	// La bóveda pide la sesión reautenticada y una clave de 12 caracteres o más.
+	// La bóveda pide la sesión reautenticada y una clave de 6 caracteres o más, como la de un documento.
 	f.expect(t, "adminFin", "POST", "/api/me/vault", `{"vault_key":"`+vault+`"}`, http.StatusUnauthorized)
 	f.reauth(t, "adminFin")
 	f.expect(t, "adminFin", "POST", "/api/me/vault", `{"vault_key":"corta"}`, http.StatusUnprocessableEntity)
+	f.expect(t, "adminFin", "POST", "/api/me/vault", `{"vault_key":"justa6"}`, http.StatusOK)
+	short := func(pw string) string {
+		return `{"slug":"legal/corta","title":"x","markdown":"x","password":"` + pw + `"}`
+	}
+	f.expect(t, "editorTI", "POST", "/api/w/ti/sealed", short("corta"), http.StatusUnprocessableEntity)
+	f.expect(t, "editorTI", "POST", "/api/w/ti/sealed", short("justa6"), http.StatusCreated)
 	f.expect(t, "adminFin", "POST", "/api/me/vault", `{"vault_key":"`+vault+`"}`, http.StatusOK)
 	if got := f.expect(t, "adminFin", "GET", "/api/auth/me", "", http.StatusOK); !strings.Contains(got, `"vault":true`) {
 		t.Errorf("me: %s", got)
