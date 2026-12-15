@@ -84,19 +84,50 @@ Kudawiki es una **wiki corporativa ligera y autocontenida** para organizaciones 
 Desde la imagen publicada en GitHub, sin clonar ni compilar. Se necesita Docker con Compose v2 en Linux (amd64 o arm64):
 
 ```sh
-mkdir kudawiki && cd kudawiki
-v=1.0.0   # la versión elegida en Releases
-curl -fsSLO "https://raw.githubusercontent.com/athomo001/kudawiki/v$v/deploy/compose.yaml"
-curl -fsSL "https://raw.githubusercontent.com/athomo001/kudawiki/v$v/deploy/.env.example" -o .env
+mkdir kudawiki && cd kudawiki   # carpeta donde quedan compose.yaml y .env
+curl -fsSLO https://github.com/athomo001/kudawiki/releases/latest/download/compose.yaml
+curl -fsSL https://github.com/athomo001/kudawiki/releases/latest/download/env.example -o .env
 chmod 600 .env                 # poner la URL y el correo y el nombre del primer superadmin
 docker compose pull
 docker compose run --rm init   # pide la contraseña: no se guarda en ningún archivo
 docker compose up -d
 ```
 
-Queda en <http://localhost:8080>. Para usarla en red se publica con TLS detrás de un proxy inverso, y la llave maestra se guarda fuera del servidor: sin ella, los documentos sellados no se pueden abrir. El manual completo, con la verificación de la firma, el proxy, la llave y cómo actualizar, está en **[deploy/README.md](deploy/README.md)**.
+En Windows (PowerShell, con Docker Desktop) o desde un clon del repositorio, los mismos pasos desde la carpeta `deploy/`:
+
+```powershell
+cd deploy
+Copy-Item .env.example .env    # poner la URL y el correo y el nombre del primer superadmin
+docker compose pull
+docker compose run --rm init   # pide la contraseña: no se guarda en ningún archivo
+docker compose up -d
+```
+
+**Si `up` falla con `ports are not available` o `bind: Solo se permite un uso de cada dirección de socket`**, otro programa ya usa el puerto 8080. En `.env`, cambiar `KUDAWIKI_PORT` a uno libre y poner el mismo en `KUDAWIKI_BASE_URL` (por ejemplo `KUDAWIKI_PORT=8090` y `KUDAWIKI_BASE_URL=http://localhost:8090`), y repetir `docker compose up -d`. Para ver quién lo ocupa: `netstat -ano | findstr :8080` en Windows, `ss -ltnp | grep :8080` en Linux.
+
+Queda en <http://localhost:8080> (o en el puerto elegido). Para usarla en red se publica con TLS detrás de un proxy inverso, y la llave maestra se guarda fuera del servidor: sin ella, los documentos sellados no se pueden abrir. El manual completo, con la verificación de la firma, el proxy, la llave y cómo actualizar, está en **[deploy/README.md](deploy/README.md)**.
 
 La instalación trae el área **General**, para lo que toda la empresa tiene que leer: toda cuenta es lectora, también las que se creen después, y quien hizo `init` es su admin.
+
+### Desde el código fuente
+
+Con la imagen armada en la propia máquina en vez de la publicada: para probar cambios que todavía no tienen versión. Solo hace falta Docker; Node, pnpm y Go corren dentro del build. `docker build` arma la imagen con el código de la carpeta actual (el `.` del final) y no descarga nada: `ghcr.io/athomo001/kudawiki:dev` es solo el nombre que se le pone, el mismo que busca `compose.yaml` con `KUDAWIKI_VERSION=dev`.
+
+```sh
+git clone https://github.com/athomo001/kudawiki.git && cd kudawiki
+docker build -t ghcr.io/athomo001/kudawiki:dev .   # o make image (agrega los avisos de licencia)
+cd deploy
+cp .env.example .env           # en PowerShell: Copy-Item .env.example .env
+```
+
+En `.env`, `KUDAWIKI_VERSION=dev` (la imagen recién armada) además de la URL, el puerto y el primer superadmin. Luego, sin `pull`, que buscaría `dev` en GitHub:
+
+```sh
+docker compose run --rm init   # solo la primera vez
+docker compose up -d
+```
+
+Después de cada cambio en el código: `docker build -t ghcr.io/athomo001/kudawiki:dev .` desde la raíz y `docker compose up -d` desde `deploy/`, que recrea el contenedor con la imagen nueva y conserva los datos.
 
 ### Actualizar
 

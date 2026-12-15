@@ -10,14 +10,13 @@ TLS para entrar desde la red (paso 5) y la hora del servidor sincronizada por NT
 
 ## 1. Bajar los archivos
 
-Elegir la versión en [Releases](https://github.com/athomo001/kudawiki/releases) y bajar los
-archivos de esa misma etiqueta, para que el `compose.yaml` corresponda a la imagen:
+Los archivos del último [release](https://github.com/athomo001/kudawiki/releases): cada versión
+los adjunta, así que esta dirección siempre da los de la versión más nueva.
 
 ```sh
 sudo mkdir -p /opt/kudawiki && sudo chown "$USER" /opt/kudawiki && cd /opt/kudawiki
-v=1.0.0
-curl -fsSLO "https://raw.githubusercontent.com/athomo001/kudawiki/v$v/deploy/compose.yaml"
-curl -fsSL "https://raw.githubusercontent.com/athomo001/kudawiki/v$v/deploy/.env.example" -o .env
+curl -fsSLO https://github.com/athomo001/kudawiki/releases/latest/download/compose.yaml
+curl -fsSL https://github.com/athomo001/kudawiki/releases/latest/download/env.example -o .env
 chmod 600 .env
 ```
 
@@ -47,7 +46,7 @@ Antes del primer arranque, comprobar con [cosign](https://docs.sigstore.dev/cosi
 que la imagen la firmó el flujo de release de este repositorio y no otra persona:
 
 ```sh
-cosign verify "ghcr.io/athomo001/kudawiki:$v" \
+cosign verify ghcr.io/athomo001/kudawiki:1 \
   --certificate-identity-regexp '^https://github.com/athomo001/kudawiki/\.github/workflows/release\.yml@refs/tags/v' \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com > /dev/null && echo "firma ok"
 ```
