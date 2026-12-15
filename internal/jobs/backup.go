@@ -33,6 +33,8 @@ const (
 	BackupDailyJob  = "backup_daily"
 	BackupUploadJob = "backup_upload"
 	BackupVerifyJob = "backup_verify"
+	// La restauración pedida desde el panel, que corre al arrancar (backups.Service.Restore).
+	BackupRestoreJob = "backup_restore"
 )
 
 // VerifyEvery es cada cuánto se prueba restaurar el último respaldo (§21.2.4: semanal).

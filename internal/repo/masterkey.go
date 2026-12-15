@@ -31,6 +31,13 @@ func (r *Repo) AddMasterKeyVersion(ctx context.Context, version int, check []byt
 	return conflict(err)
 }
 
+// ReviveMasterKeyVersion vuelve a dejar vigente una versión: al restaurar el respaldo de otra
+// instalación que alguna vez usó la llave de este servidor (masterkey.Adopt).
+func (r *Repo) ReviveMasterKeyVersion(ctx context.Context, version int) error {
+	_, err := r.db.Write.ExecContext(ctx, `UPDATE master_key_versions SET retired_at = NULL WHERE version = ?`, version)
+	return err
+}
+
 func (r *Repo) RetireMasterKeyVersion(ctx context.Context, version int) error {
 	_, err := r.db.Write.ExecContext(ctx,
 		`UPDATE master_key_versions SET retired_at = CURRENT_TIMESTAMP WHERE version = ? AND retired_at IS NULL`, version)

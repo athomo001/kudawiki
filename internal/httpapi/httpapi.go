@@ -433,6 +433,10 @@ var domainErrors = map[error]int{
 	backups.ErrNoKey:                  http.StatusUnprocessableEntity,
 	backups.ErrBusy:                   http.StatusConflict,
 	backups.ErrConfirm:                http.StatusUnprocessableEntity,
+	backups.ErrNotBackup:              http.StatusUnprocessableEntity,
+	backups.ErrOtherKey:               http.StatusUnprocessableEntity,
+	backups.ErrNewer:                  http.StatusUnprocessableEntity,
+	backups.ErrWrongKey:               http.StatusUnprocessableEntity,
 	// El tope de Argon2id siguió lleno (QA-03, QA-04): reintentar en un momento.
 	crypto.ErrBusy: http.StatusTooManyRequests,
 }

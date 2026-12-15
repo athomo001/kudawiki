@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"io"
 	"net/http"
 
 	"github.com/athomo001/kudawiki/internal/backups"
@@ -25,6 +26,11 @@ func (a api) backupAdminRoutes(r chi.Router) {
 	// entonces navega a la descarga.
 	r.With(a.requireReauth, noStore).Get("/backups/{name}", a.checkBackupDownload)
 	r.With(a.requireReauth, noStore).Get("/backups/{name}/download", a.downloadBackup)
+	// Subir un respaldo reemplaza lo que se restaura después: pide reautenticarse. ?check=1 solo
+	// mira la reautenticación, para que la pantalla abra el diálogo antes de mandar el archivo.
+	r.With(a.requireReauth).Post("/backups/import", a.importBackup)
+	// Restaurar reemplaza todo lo que hay: reautenticación, como borrar todo.
+	r.With(a.requireReauth).Post("/backups/{name}/restore", a.restoreBackup)
 	// Borrar todo pide reautenticarse (contraseña y segundo factor) y la frase escrita.
 	r.With(a.requireReauth).Post("/reset", a.resetSite)
 }
@@ -89,6 +95,64 @@ func (a api) downloadBackup(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Disposition", `attachment; filename="`+e.Name+`"`) // el nombre ya es nuestro: sin comillas ni rutas
 	// Un respaldo grande tarda más que WriteTimeout en bajar (QA-02).
 	http.ServeContent(streaming(w), r, e.Name, e.CreatedAt, f)
+}
+
+// importBackup recibe el archivo como el campo "file", sin tope: un respaldo pesa lo que la wiki.
+func (a api) importBackup(w http.ResponseWriter, r *http.Request) {
+	if r.URL.Query().Get("check") == "1" {
+		w.WriteHeader(http.StatusNoContent)
+		return
+	}
+	streamingBody(w, r) // un respaldo grande tarda más que ReadTimeout (QA-02)
+	mr, err := r.MultipartReader()
+	if err != nil {
+		a.error(w, r, http.StatusBadRequest, "invalid_request", nil)
+		return
+	}
+	for {
+		p, err := mr.NextPart()
+		if err != nil {
+			a.error(w, r, http.StatusBadRequest, "invalid_request", nil)
+			return
+		}
+		if p.FormName() != "file" {
+			continue
+		}
+		e, err := a.Backups.Import(r.Context(), p)
+		if err != nil {
+			a.fail(w, r, err)
+			return
+		}
+		a.json(w, http.StatusCreated, e)
+		return
+	}
+}
+
+// restoreBackup responde 202 y la wiki se reinicia: la pantalla espera a que vuelva. Para un
+// respaldo de otra instalación llega su master.key como el campo "master_key" (multipart): se lee
+// a memoria, con tope, y no se escribe en ningún lado.
+func (a api) restoreBackup(w http.ResponseWriter, r *http.Request) {
+	var otherKey []byte
+	if mr, err := r.MultipartReader(); err == nil {
+		for {
+			p, err := mr.NextPart()
+			if err != nil {
+				break
+			}
+			if p.FormName() == "master_key" {
+				if otherKey, err = io.ReadAll(io.LimitReader(p, 1024)); err != nil {
+					a.fail(w, r, err)
+					return
+				}
+				break
+			}
+		}
+	}
+	if err := a.Backups.Restore(r.Context(), chi.URLParam(r, "name"), otherKey); err != nil {
+		a.fail(w, r, err)
+		return
+	}
+	w.WriteHeader(http.StatusAccepted)
 }
 
 // resetSite deja solo la cuenta de quien lo pide: nunca otra, para que nadie quede afuera de su

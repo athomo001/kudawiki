@@ -21,11 +21,15 @@ import (
 )
 
 var (
-	ErrInvalid = errors.New("invalid_backup_settings")
-	ErrLocked  = errors.New("backup_locked")       // la clave está en el archivo de configuración
-	ErrNoKey   = errors.New("backup_key_missing")  // sin la llave de respaldo no se sube nada (§13.3)
-	ErrBusy    = errors.New("backup_running")      // ya hay un respaldo o un borrado en curso
-	ErrConfirm = errors.New("reset_confirm_wrong") // la frase de "Borrar todo" no coincide
+	ErrInvalid   = errors.New("invalid_backup_settings")
+	ErrLocked    = errors.New("backup_locked")       // la clave está en el archivo de configuración
+	ErrNoKey     = errors.New("backup_key_missing")  // sin la llave de respaldo no se sube nada (§13.3)
+	ErrBusy      = errors.New("backup_running")      // ya hay un respaldo o un borrado en curso
+	ErrConfirm   = errors.New("reset_confirm_wrong") // la frase de "Borrar todo" no coincide
+	ErrNotBackup = errors.New("backup_file_invalid") // lo subido no es un respaldo íntegro, o está cifrado con otra llave
+	ErrOtherKey  = errors.New("backup_other_key")    // el respaldo es de otra instalación: la llave maestra no es la suya
+	ErrNewer     = errors.New("backup_newer")        // el respaldo es de una versión más nueva que este binario
+	ErrWrongKey  = errors.New("backup_key_mismatch") // la llave que se dio para un respaldo de otra instalación no es la suya
 	// El último respaldo que se probó restaurar y los de antes de "Borrar todo" no se borran
 	// desde el panel (F8-B.6): son la vuelta atrás que se sabe que funciona.
 )

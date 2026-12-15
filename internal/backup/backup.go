@@ -43,6 +43,7 @@ const (
 	PreMigrate Kind = "pre-migrate" // antes de migrar, solo la base (§13.9)
 	PreRotate  Kind = "pre-rotate"  // antes de rotar la MASTER_KEY, solo la base: storage/ no cambia (§6.5)
 	PreReset   Kind = "pre-reset"   // antes de "Borrar todo" desde el panel, completo y verificado (F8-B)
+	Imported   Kind = "imported"    // subido desde el panel, con la hora de la subida: Prune no lo rota
 )
 
 // Manifest va al final del archivo: lo que tiene, de qué esquema es y el hash de cada parte.

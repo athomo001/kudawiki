@@ -48,8 +48,11 @@ var (
 	// F8-B: la configuración de los respaldos desde el panel y "Borrar todo".
 	BackupSettingsUpdate = Action{"backup.settings_update"}
 	SiteReset            = Action{"site.reset"}
-	BackupDelete         = Action{"backup.delete"}   // F8-B.6: borrar un respaldo desde el panel
-	BackupDownload       = Action{"backup.download"} // F8-B.7: bajarlo desde el panel, sin cifrar
+	BackupDelete         = Action{"backup.delete"}          // F8-B.6: borrar un respaldo desde el panel
+	BackupDownload       = Action{"backup.download"}        // F8-B.7: bajarlo desde el panel, sin cifrar
+	BackupImport         = Action{"backup.import"}          // subir uno desde el panel
+	BackupRestoreRequest = Action{"backup.restore_request"} // "Restaurar" del panel: revisado, se restaura al reiniciar
+	BackupRestore        = Action{"backup.restore"}         // la restauración al arrancar, con cómo salió
 	// La revisión periódica de accesos (§21.2.7): quién confirmó la lista y el aviso al vencer.
 	AccessReviewConfirm = Action{"access_review.confirm"}
 	AccessReviewDue     = Action{"access_review.due"}
@@ -240,7 +243,7 @@ var All = []Action{
 	SealedCreate, SealedUnlock, SealedUnlockFailed, SealedAdminOpen, SealedPurge, SealedOwnerTransfer, SealedPasswordSet, SealedGrant, SealedRevoke, VaultSet,
 	SealedDeclassify, SealedResetRequest, SealedResetApprove, SealedResetComplete,
 	MasterKeyRotate, MasterKeySplit, MasterKeyCombine,
-	AuditExport, BackupUpload, BackupVerify, BackupFailed, BackupSettingsUpdate, SiteReset, BackupDelete, BackupDownload,
+	AuditExport, BackupUpload, BackupVerify, BackupFailed, BackupSettingsUpdate, SiteReset, BackupDelete, BackupDownload, BackupImport, BackupRestoreRequest, BackupRestore,
 	AccessReviewConfirm, AccessReviewDue,
 	WsArchive, WsUnarchive, WsDeactivate, WsReactivate, WsDeleteRequest, WsDeleteCancel, WsPurge, WsSlugChange,
 	PageTransferOut, PageTransferIn, WsExport, WsImport, PrivacyRetention, PrivacyExport,

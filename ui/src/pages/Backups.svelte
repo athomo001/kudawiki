@@ -32,10 +32,11 @@
     dir: string;
     has_key: boolean;
   };
-  type Kind = 'daily' | 'manual' | 'pre-migrate' | 'pre-rotate' | 'pre-reset';
+  type Kind = 'daily' | 'manual' | 'pre-migrate' | 'pre-rotate' | 'pre-reset' | 'imported';
   type Entry = { name: string; kind: Kind; created_at: string; size: number; uploaded: boolean; verified: boolean };
   type Result = { kind: 'backup' | 'reset'; at: string; file?: string; ok: boolean; error?: string };
-  type State = { settings: Settings; backups: Entry[]; running: '' | 'backup' | 'reset'; last: Result | null };
+  type JobRun = { at: string; file?: string; ok: boolean; error?: string };
+  type State = { settings: Settings; backups: Entry[]; running: '' | 'backup' | 'reset' | 'restore'; last: Result | null; restore: JobRun | null };
 
   // El texto exacto que pide el servidor, igual en los dos idiomas (backups.ConfirmPhrase).
   const phrase = 'BORRAR TODO';
@@ -59,6 +60,15 @@
   let deleteOpen = $state(false);
   let deleteBusy = $state(false);
   let deleteError = $state('');
+  let importing = $state(false);
+  let picker = $state<HTMLInputElement>();
+  let restoreBusy = $state(false);
+  let restoreError = $state('');
+  // El respaldo es de otra instalación: se pide su master.key, que viaja solo en este pedido.
+  let needsKey = $state(false);
+  let keyPicker = $state<HTMLInputElement>();
+  // Después de pedir restaurar: la wiki se reinicia y la pantalla espera a que vuelva.
+  let restarting = $state(false);
   // Lo último que se pidió desde esta pantalla: al terminar se avisa cómo salió.
   let waiting = $state<'' | 'backup' | 'reset'>('');
 
@@ -165,6 +175,70 @@
     }
   }
 
+  // Subir un respaldo sacado a otro lado: apenas se elige el archivo. Primero se mira la
+  // reautenticación sin el archivo: si hace falta, el diálogo sale antes de mandar lo que puede
+  // pesar gigas, no después.
+  async function importBackup() {
+    const file = picker?.files?.[0];
+    if (!file) return;
+    importing = true;
+    error = notice = '';
+    try {
+      await api('POST', '/admin/backups/import?check=1');
+      const body = new FormData();
+      body.append('file', file);
+      const r = await api<Entry>('POST', '/admin/backups/import', body);
+      notice = t('backups.imported', { file: r.name });
+      await load();
+    } catch (err) {
+      error = errorText(codeOf(err));
+    } finally {
+      importing = false;
+      if (picker) picker.value = '';
+    }
+  }
+
+  // Restaurar: el servidor revisa el respaldo, se reinicia y lo restaura al arrancar. La pantalla
+  // espera a que /healthz deje de responder y vuelva, y recarga: la sesión puede no existir en el
+  // respaldo, así que se termina en la entrada.
+  async function restoreNow(key?: File) {
+    if (!restoring) return;
+    restoreBusy = true;
+    restoreError = '';
+    let body: FormData | undefined;
+    if (key) {
+      body = new FormData();
+      body.append('master_key', key);
+    }
+    try {
+      await api('POST', `/admin/backups/${encodeURIComponent(restoring.name)}/restore`, body);
+      restarting = true;
+      restoreOpen = false;
+      await waitForRestart();
+      location.assign('/');
+    } catch (err) {
+      const code = codeOf(err);
+      if (code === 'backup_other_key') needsKey = true;
+      else needsKey = needsKey && code === 'backup_key_mismatch';
+      restoreError = errorText(code);
+    } finally {
+      restoreBusy = false;
+      if (keyPicker) keyPicker.value = '';
+    }
+  }
+
+  async function waitForRestart() {
+    const up = () => fetch('/healthz', { cache: 'no-store' }).then((r) => r.ok, () => false);
+    const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+    let down = false;
+    for (let i = 0; i < 300; i++) {
+      await sleep(1000);
+      const ok = await up();
+      if (!ok) down = true;
+      else if (down || i > 20) return;
+    }
+  }
+
   async function start(kind: 'backup' | 'reset') {
     error = notice = resetError = '';
     try {
@@ -198,6 +272,7 @@
   {/snippet}
 </PageHead>
 
+{#if restarting}<p class="notice" role="status">{t('backups.restarting')}</p>{/if}
 {#if error}<p class="error" role="alert">{error}</p>{/if}
 {#if notice && !dirty}<p class="notice" role="status">{notice}</p>{/if}
 
@@ -270,6 +345,13 @@
   </form>
 
   <h2 class="section-title">{t('backups.list')}</h2>
+  {#if st.restore}
+    <p class={st.restore.ok ? 'notice' : 'error'} role="status">
+      {st.restore.ok
+        ? t('backups.restore_ok', { file: st.restore.file ?? '', date: formatDate(st.restore.at, locale()) })
+        : t('backups.restore_failed', { file: st.restore.file ?? '', error: st.restore.error ?? '' })}
+    </p>
+  {/if}
   <p class="muted small">{t('backups.list_hint')}</p>
   <div class="table-scroll wide-table">
     <table class="admin-table">
@@ -303,7 +385,7 @@
               <button type="button" class="link" aria-label={t('backups.download_label', { file: b.name })} onclick={() => download(b)}
                 >{t('backups.download')}</button
               >
-              <button type="button" class="secondary" onclick={() => ((restoring = b), (restoreOpen = true))}>{t('backups.restore')}</button>
+              <button type="button" class="secondary" onclick={() => ((restoring = b), (restoreError = ''), (needsKey = false), (restoreOpen = true))}>{t('backups.restore')}</button>
             </td>
           </tr>
         {:else}
@@ -312,6 +394,15 @@
       </tbody>
     </table>
   </div>
+
+  <Setting title={t('backups.import')} description={t('backups.import_hint')}>
+    <div class="form-actions">
+      <input class="sr-only" type="file" accept=".zst,.enc" tabindex="-1" aria-hidden="true" bind:this={picker} onchange={importBackup} />
+      <button type="button" class="secondary" disabled={importing || !!running} onclick={() => picker?.click()}
+        >{importing ? t('backups.importing') : t('backups.import_pick')}</button
+      >
+    </div>
+  </Setting>
 
   <Setting title={t('backups.reset')} description={t('backups.reset_desc')}>
     <form
@@ -338,13 +429,35 @@
 
 <Dialog title={t('backups.restore_title')} bind:open={restoreOpen}>
   {#if restoring}
+    <p><strong>{formatDate(restoring.created_at, locale())}</strong> · {t(`backups.kind.${restoring.kind}`)} · {size(restoring.size)}<br /><small class="muted mono">{restoring.name}</small></p>
     <p>{t('backups.restore_intro')}</p>
-    <pre class="smtp-detail"><code>kudawiki restore {path(restoring)}</code></pre>
-    <p>{t('backups.restore_docker')}</p>
-    <pre class="smtp-detail"><code>docker compose stop kudawiki
+    {#if needsKey}<p role="status"><strong>{t('backups.restore_needs_key')}</strong></p>
+    {:else if restoreError}<p class="error" role="alert">{restoreError}</p>{/if}
+    <div class="form-actions">
+      <button type="button" class="secondary" onclick={() => (restoreOpen = false)}>{t('common.cancel')}</button>
+      {#if needsKey}
+        <input class="sr-only" type="file" tabindex="-1" aria-hidden="true" bind:this={keyPicker}
+          onchange={() => keyPicker?.files?.[0] && restoreNow(keyPicker.files[0])} />
+        <button type="button" class="danger-btn" disabled={restoreBusy || !!running} onclick={() => keyPicker?.click()}
+          >{restoreBusy ? t('backups.restore_checking') : t('backups.restore_with_key')}</button
+        >
+      {:else}
+        <button type="button" class="danger-btn" disabled={restoreBusy || !!running} onclick={() => restoreNow()}
+          >{restoreBusy ? t('backups.restore_checking') : t('backups.restore_now')}</button
+        >
+      {/if}
+    </div>
+    {#if needsKey}
+      {#if restoreError && restoreError !== t('error.backup_other_key')}<p class="error" role="alert">{restoreError}</p>{/if}
+      <p class="muted small">{t('backups.restore_key_hint')}</p>
+    {/if}
+    <details>
+      <summary>{t('backups.restore_console')}</summary>
+      <pre class="smtp-detail"><code>docker compose stop kudawiki
 docker compose run --rm kudawiki restore {path(restoring)}
 docker compose up -d</code></pre>
-    <p class="muted">{t('backups.restore_after')}</p>
+      <p class="muted">{t('backups.restore_after')}</p>
+    </details>
   {/if}
 </Dialog>
 

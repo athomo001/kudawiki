@@ -1,9 +1,11 @@
 package backups
 
 import (
+	"bytes"
 	"context"
 	"database/sql"
 	"errors"
+	"io"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -16,7 +18,9 @@ import (
 	"github.com/athomo001/kudawiki/internal/audit"
 	"github.com/athomo001/kudawiki/internal/backup"
 	"github.com/athomo001/kudawiki/internal/crypto"
+	"github.com/athomo001/kudawiki/internal/database"
 	"github.com/athomo001/kudawiki/internal/jobs"
+	"github.com/athomo001/kudawiki/internal/masterkey"
 	"github.com/athomo001/kudawiki/internal/repo"
 )
 
@@ -44,6 +48,7 @@ type Service struct {
 	notify     func(ctx context.Context, step, detail string)
 	now        func() time.Time
 	log        *slog.Logger
+	restart    func() // apaga el servidor para que el supervisor lo levante y restaure al arrancar
 
 	// Un solo respaldo o borrado a la vez: dos VACUUM INTO juntos solo gastan disco, y borrar
 	// mientras se respalda dejaría un respaldo que no es ni el antes ni el después.
@@ -72,11 +77,12 @@ type Options struct {
 	Notify     func(ctx context.Context, step, detail string)
 	Now        func() time.Time
 	Log        *slog.Logger
+	Restart    func()
 }
 
 func NewService(s store, rec *audit.Recorder, key crypto.MasterKey, o Options) *Service {
 	return &Service{store: s, audit: rec, key: key, fixed: o.Fixed, db: o.DB, storageDir: o.StorageDir, dir: o.Dir,
-		keyFile: o.KeyFile, notify: o.Notify, now: o.Now, log: o.Log, base: context.Background(), changed: make(chan struct{}, 1)}
+		keyFile: o.KeyFile, notify: o.Notify, now: o.Now, log: o.Log, restart: o.Restart, base: context.Background(), changed: make(chan struct{}, 1)}
 }
 
 func (s *Service) hasKey() bool {
@@ -188,6 +194,7 @@ type State struct {
 	Daily    *jobs.JobRun `json:"daily"`
 	Upload   *jobs.JobRun `json:"upload"`
 	Verify   *jobs.JobRun `json:"verify"`
+	Restore  *jobs.JobRun `json:"restore"` // cómo terminó la última restauración desde el panel
 }
 
 func (s *Service) State(ctx context.Context) (State, error) {
@@ -200,7 +207,7 @@ func (s *Service) State(ctx context.Context) (State, error) {
 		return State{}, err
 	}
 	st := State{Settings: set, Backups: []Entry{}}
-	runs := map[string]**jobs.JobRun{jobs.BackupDailyJob: &st.Daily, jobs.BackupUploadJob: &st.Upload, jobs.BackupVerifyJob: &st.Verify}
+	runs := map[string]**jobs.JobRun{jobs.BackupDailyJob: &st.Daily, jobs.BackupUploadJob: &st.Upload, jobs.BackupVerifyJob: &st.Verify, jobs.BackupRestoreJob: &st.Restore}
 	for name, dst := range runs {
 		if r, ok, err := jobs.LastRun(ctx, s.store, name); err != nil {
 			return State{}, err
@@ -318,6 +325,209 @@ func (s *Service) Delete(ctx context.Context, name string) error {
 	s.audit.Record(ctx, audit.Event{Action: audit.BackupDelete, TargetType: "backup", TargetID: e.Name,
 		Meta: map[string]any{"kind": string(e.Kind), "bytes": e.Size}})
 	return nil
+}
+
+// Import guarda en la carpeta un respaldo subido desde el panel: el que se sacó a otro lado, o
+// la copia cifrada del destino externo (se descifra con la llave de respaldo). Antes se comprueba
+// entero contra su manifiesto; lo que no pasa no queda. Entra como "imported" con la hora de la
+// subida, para que Prune no lo rote. Restaurarlo sigue siendo por consola (§13.3).
+func (s *Service) Import(ctx context.Context, src io.Reader) (backup.Entry, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.running != "" {
+		return backup.Entry{}, ErrBusy
+	}
+	if err := os.MkdirAll(s.dir, 0o700); err != nil {
+		return backup.Entry{}, err
+	}
+	// Los temporales empiezan con "." y List no los muestra: nunca se ve uno a medio subir.
+	tmp, err := os.CreateTemp(s.dir, ".import-*")
+	if err != nil {
+		return backup.Entry{}, err
+	}
+	defer os.Remove(tmp.Name())
+	_, err = io.Copy(tmp, src)
+	if err = errors.Join(err, tmp.Close()); err != nil {
+		return backup.Entry{}, err
+	}
+	archive := tmp.Name()
+	if key, err := backup.LoadKey(s.keyFile); err == nil {
+		plain := archive + ".tar.zst"
+		switch err := backup.DecryptFile(archive, plain, key); {
+		case err == nil:
+			defer os.Remove(plain)
+			archive = plain
+		case errors.Is(err, backup.ErrBadKey):
+			return backup.Entry{}, ErrNotBackup
+		case !errors.Is(err, backup.ErrNotEncrypted):
+			return backup.Entry{}, err
+		}
+	}
+	m, err := backup.Verify(archive)
+	if err != nil {
+		s.log.Warn("imported backup rejected", "err", err)
+		return backup.Entry{}, ErrNotBackup
+	}
+	// El nombre lleva la hora al segundo: dos subidas seguidas toman el siguiente libre.
+	name, dst := "", ""
+	for at := s.now(); ; at = at.Add(time.Second) {
+		name = backup.Name(backup.Imported, at)
+		if dst = filepath.Join(s.dir, name); !fileExists(dst) {
+			break
+		}
+	}
+	if err := os.Rename(archive, dst); err != nil {
+		return backup.Entry{}, err
+	}
+	e, err := s.Find(name)
+	if err != nil {
+		return backup.Entry{}, err
+	}
+	s.audit.Record(ctx, audit.Event{Action: audit.BackupImport, TargetType: "backup", TargetID: name,
+		Meta: map[string]any{"kind": string(m.Kind), "created_at": m.CreatedAt, "schema": m.Schema, "bytes": e.Size}})
+	return e, nil
+}
+
+// Restore es "Restaurar" del panel. Restaurar con la base abierta no se puede (§13.3): se revisa
+// el respaldo, se deja la marca y se reinicia el servidor; al arrancar, antes de abrir la base,
+// restaura con lo mismo que `kudawiki restore`. Docker (restart: unless-stopped) y systemd
+// (Restart=on-failure) lo vuelven a levantar. La revisión es lo que evita que la wiki quede sin
+// arrancar: un respaldo de otra instalación trae otra llave maestra, y con ella no arranca.
+//
+// otherKey es la MASTER_KEY de la instalación de donde viene el respaldo, si es de otra: con ella
+// se arma una copia re-cifrada con la llave de este servidor (rekey) y se restaura esa. La llave
+// se usa en memoria y no queda en ningún archivo (§6).
+func (s *Service) Restore(ctx context.Context, name string, otherKey []byte) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.running != "" {
+		return ErrBusy
+	}
+	e, err := s.Find(name)
+	if err != nil {
+		return err
+	}
+	err = s.checkRestorable(ctx, filepath.Join(s.dir, e.Name))
+	if errors.Is(err, ErrOtherKey) && otherKey != nil {
+		if e.Name, err = s.rekey(ctx, filepath.Join(s.dir, e.Name), otherKey); err == nil {
+			err = s.checkRestorable(ctx, filepath.Join(s.dir, e.Name))
+		}
+	}
+	if err != nil {
+		return err
+	}
+	if err := backup.MarkPending(s.dir, e.Name); err != nil {
+		return err
+	}
+	s.audit.Record(ctx, audit.Event{Action: audit.BackupRestoreRequest, TargetType: "backup", TargetID: e.Name,
+		Meta: map[string]any{"kind": string(e.Kind)}})
+	s.running = "restore" // hasta que se apague, nada más
+	go func() {
+		time.Sleep(time.Second) // que la respuesta alcance a salir
+		s.restart()
+	}()
+	return nil
+}
+
+// checkRestorable extrae el respaldo en un temporal (eso ya lo verifica contra su manifiesto) y
+// mira que su esquema no sea más nuevo y que la llave maestra de este servidor sea una de las
+// suyas, vigente. Una base sin versiones de llave es de antes de F7.4: la toma la llave actual.
+func (s *Service) checkRestorable(ctx context.Context, archive string) error {
+	tmp, err := os.MkdirTemp(s.dir, ".restore-check-")
+	if err != nil {
+		return err
+	}
+	defer os.RemoveAll(tmp)
+	m, err := backup.Extract(archive, tmp)
+	if err != nil {
+		s.log.Warn("backup to restore rejected", "err", err)
+		return ErrNotBackup
+	}
+	if m.Schema > database.Latest() {
+		return ErrNewer
+	}
+	db, err := database.Open(filepath.Join(tmp, "wiki.db"))
+	if err != nil {
+		return err
+	}
+	defer db.Close()
+	var tables int
+	if err := db.Read.QueryRowContext(ctx, `SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'master_key_versions'`).Scan(&tables); err != nil {
+		return err
+	}
+	if tables == 0 {
+		return nil
+	}
+	rows, err := db.Read.QueryContext(ctx, `SELECT key_check, retired_at IS NOT NULL FROM master_key_versions`)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	want, found := crypto.KeyCheck(s.key.Key), false
+	for rows.Next() {
+		var check []byte
+		var retired bool
+		if err := rows.Scan(&check, &retired); err != nil {
+			return err
+		}
+		found = true
+		if bytes.Equal(check, want) && !retired {
+			return nil
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	if !found {
+		return nil
+	}
+	return ErrOtherKey
+}
+
+// rekey extrae el respaldo de otra instalación, re-cifra sus secretos (ajustes guardados,
+// sellados, segundo factor) de su llave a la de este servidor y lo vuelve a empaquetar como un
+// respaldo importado nuevo. El original queda como estaba.
+func (s *Service) rekey(ctx context.Context, archive string, otherKey []byte) (string, error) {
+	if len(otherKey) != crypto.MasterKeySize {
+		return "", ErrWrongKey
+	}
+	tmp, err := os.MkdirTemp(s.dir, ".rekey-")
+	if err != nil {
+		return "", err
+	}
+	defer os.RemoveAll(tmp)
+	if _, err := backup.Extract(archive, tmp); err != nil {
+		return "", ErrNotBackup
+	}
+	db, err := database.Open(filepath.Join(tmp, "wiki.db"))
+	if err != nil {
+		return "", err
+	}
+	defer db.Close()
+	n, err := masterkey.Adopt(ctx, repo.New(db), otherKey, s.key.Key)
+	if errors.Is(err, masterkey.ErrUnknownKey) || errors.Is(err, masterkey.ErrRetiredKey) {
+		return "", ErrWrongKey
+	}
+	if err != nil {
+		return "", err
+	}
+	// El nombre lleva la hora al segundo: si el original se subió en este mismo segundo, el
+	// siguiente libre.
+	at := s.now()
+	for fileExists(filepath.Join(s.dir, backup.Name(backup.Imported, at))) {
+		at = at.Add(time.Second)
+	}
+	path, err := backup.Create(ctx, db.Read, filepath.Join(tmp, "storage"), s.dir, backup.Imported, at)
+	if err != nil {
+		return "", err
+	}
+	s.log.Info("re-keyed a backup from another installation", "from", filepath.Base(archive), "to", filepath.Base(path), "secrets", n)
+	return filepath.Base(path), nil
+}
+
+func fileExists(path string) bool {
+	_, err := os.Stat(path)
+	return err == nil
 }
 
 // detach sigue con el actor de la petición (para la auditoría) pero con la vida del servidor.

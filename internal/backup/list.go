@@ -37,7 +37,7 @@ func List(dir string) ([]Entry, error) {
 			continue
 		}
 		rest = strings.TrimSuffix(rest, ".tar.zst")
-		for _, k := range []Kind{Daily, Manual, PreMigrate, PreRotate, PreReset} {
+		for _, k := range []Kind{Daily, Manual, PreMigrate, PreRotate, PreReset, Imported} {
 			stamp, ok := strings.CutPrefix(rest, string(k)+"-")
 			if !ok {
 				continue

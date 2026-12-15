@@ -217,6 +217,8 @@ Pedidos del dueño para antes de v1.0. Decisiones del 2026-11-03: el superadmin 
 - [x] Modo oscuro y modo rosa (§15, B4): un ícono en la barra cambia claro → oscuro → rosa con *circular reveal*. *(2026-11-03, adelantado de F9 por el dueño)*
 - [x] el panel de usuario es muy tosco hay que mejorarlo *(F8-B.5: **Mi perfil** con el molde de Administración, diseño aprobado el 2026-11-03: ["Kudawiki — Mi perfil"](https://claude.ai/artifact/WFiZsUd4mSKQikbqdtorsY), SPEC §15. Seis secciones en dos grupos, Mi cuenta y Seguridad, con su propia ruta cada una)*
 - [x] Borrar respaldos para que no se llene el disco *(F8-B.6, decisión del dueño del 2026-11-03: de los "Antes de actualizar" quedan los 3 últimos, y cada respaldo de la lista tiene *Borrar*, con reautenticación; el último probado y los de antes de borrar todo no se borran. SPEC §13.3)*
+- [x] Subir un respaldo desde el panel *(decisión del dueño del 2026-12-14: el sacado a otro lado o la copia cifrada del destino, verificado antes de guardarlo. SPEC §13.3)*
+- [x] Restaurar desde el panel *(decisión del dueño del 2026-12-14, reemplaza "restaurar es por consola": revisa el respaldo, reinicia y restaura al arrancar. SPEC §13.3)*
 - [x] Descargar un respaldo desde el panel *(F8-B.7, decisión del dueño del 2026-11-03: tal cual, sin cifrar, con reautenticación, sin cache y en la auditoría; la pantalla advierte que trae todo el contenido. SPEC §13.3)*
 
 - [x] Corregir los hallazgos de la revisión de código del 2026-12-14 *(`spec/revision-codigo-2026-12-14.md`: seguridad KW-01 a KW-10, directorio KL-01 a KL-05, calidad KQ-01 a KQ-09, interfaz KU-01 a KU-08 y cumplimiento KC-01, KC-02, KC-04 y KC-05, con las decisiones del dueño del mismo día. Quedan sin cambios, por decisión del dueño, KU-09 y KC-03)*

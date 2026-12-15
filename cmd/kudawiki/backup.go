@@ -162,27 +162,54 @@ func runRestore(cfg config.Config, file string) error {
 	if file == "" {
 		return errors.New("usage: kudawiki restore <file>")
 	}
+	_, err := restoreFile(cfg, file)
+	return err
+}
+
+// restorePending restaura el respaldo que marcó "Restaurar" del panel, si hay uno, antes de abrir
+// la base. Si falla, la wiki arranca con lo que había (Restore no toca nada hasta tener todo
+// verificado) y el panel muestra el error.
+func restorePending(cfg config.Config, logger *slog.Logger) *jobs.JobRun {
+	file, ok, err := backup.TakePending(cfg.BackupDir())
+	if !ok && err == nil {
+		return nil
+	}
+	run := &jobs.JobRun{At: time.Now(), File: filepath.Base(file)}
+	if err == nil {
+		_, err = restoreFile(cfg, file)
+	}
+	if run.OK = err == nil; err != nil {
+		run.Error = err.Error()
+		logger.Error("restore from the panel failed", "file", run.File, "err", err)
+	} else {
+		logger.Info("restored a backup from the panel", "file", run.File)
+	}
+	return run
+}
+
+// restoreFile es lo común de `kudawiki restore` y de "Restaurar" del panel.
+func restoreFile(cfg config.Config, file string) (backup.Manifest, error) {
 	if used, err := backup.InUse(cfg.DBPath()); err != nil {
-		return err
+		return backup.Manifest{}, err
 	} else if used {
-		return errors.New("the database is in use: stop `kudawiki serve` (or the container) before restoring")
+		return backup.Manifest{}, errors.New("the database is in use: stop `kudawiki serve` (or the container) before restoring")
 	}
 	if strings.HasSuffix(file, backup.EncSuffix) {
 		// La copia del destino externo: se descifra al lado con la llave de respaldo (§13.3).
 		key, err := backup.LoadKey(cfg.Backup.KeyFile)
 		if err != nil {
-			return err
+			return backup.Manifest{}, err
 		}
 		plain := strings.TrimSuffix(file, backup.EncSuffix)
 		if err := backup.DecryptFile(file, plain, key); err != nil {
-			return err
+			return backup.Manifest{}, err
 		}
 		defer os.Remove(plain)
 		file = plain
 	}
 	m, previous, err := backup.Restore(file, cfg.DBPath(), cfg.StorageDir(), database.Latest())
 	if err != nil {
-		return err
+		return backup.Manifest{}, err
 	}
 	fmt.Printf("restored %s backup from %s (%d files, schema %d)\n", m.Kind, m.CreatedAt.Format(time.RFC3339), len(m.Files), m.Schema)
 	if previous != "" {
@@ -192,5 +219,5 @@ func runRestore(cfg config.Config, file string) error {
 		fmt.Println("the backup has an older schema: the next `kudawiki serve` will migrate it (after its own backup)")
 	}
 	fmt.Println("check it with: kudawiki audit verify")
-	return nil
+	return m, nil
 }

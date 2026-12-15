@@ -132,7 +132,7 @@ func newFixture(t *testing.T, limit ...middleware.Limit) fixture {
 	// la crea (backupKey).
 	backupDir := t.TempDir()
 	saves := backups.NewService(store, rec, testKey, backups.Options{DB: db.Read, StorageDir: storage, Dir: backupDir,
-		KeyFile: filepath.Join(backupDir, "backup.key"), Now: time.Now, Log: slog.New(slog.DiscardHandler)})
+		KeyFile: filepath.Join(backupDir, "backup.key"), Now: time.Now, Log: slog.New(slog.DiscardHandler), Restart: func() {}})
 	h := New(Deps{Metrics: collector, Backups: saves, Sponsor: sponsor.NewService(store, rec, time.Now), RenderCache: wiki.NewRenderCache(1 << 20), Auth: svc, Workspaces: areas, Wiki: pages, Proposals: props, Notify: notes, Drafts: store, Presence: presence.NewHub(), RemindAfter: 3 * 24 * time.Hour, Audit: rec,
 		Shares:       shares.NewService(store, rec, slog.New(slog.DiscardHandler)),
 		AccessReview: accessreview.NewService(store, rec, mailer, 90*24*time.Hour, base.String(), time.Now),

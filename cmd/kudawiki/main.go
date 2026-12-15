@@ -18,6 +18,7 @@ import (
 	"runtime/debug"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"time"
 
@@ -178,11 +179,20 @@ func main() {
 			os.Exit(2)
 		}
 	}
+	if errors.Is(err, errRestart) {
+		// Un código distinto de 0: Docker (unless-stopped) y systemd (on-failure) lo levantan de
+		// nuevo, y al arrancar restaura el respaldo marcado.
+		fmt.Fprintln(os.Stderr, "kudawiki: restarting to restore a backup")
+		os.Exit(3)
+	}
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "kudawiki:", err)
 		os.Exit(1)
 	}
 }
+
+// errRestart es el apagado que pide "Restaurar" del panel.
+var errRestart = errors.New("restart requested")
 
 // parseInterleaved lee los flags estén antes o después de los subcomandos: el paquete flag
 // para en el primer argumento que no es flag, y `kudawiki ldap sync --dry-run` lo dejaría sin leer.
@@ -320,6 +330,12 @@ func runServe(ctx context.Context, cfg config.Config, insecureHTTP bool) error {
 	if _, err = crypto.LoadMasterKey(cfg.MasterKeyFile); err != nil {
 		return fmt.Errorf("%w (run `kudawiki init` first)", err)
 	}
+	// "Restaurar" del panel: el respaldo marcado se restaura aquí, con la base todavía cerrada.
+	restored := restorePending(cfg, logger)
+	// El panel apaga el servidor para restaurar; main sale con un código que el supervisor reinicia.
+	ctx, stopServe := context.WithCancel(ctx)
+	defer stopServe()
+	var restartRequested atomic.Bool
 	db, err := database.Open(cfg.DBPath())
 	if err != nil {
 		return err
@@ -347,6 +363,13 @@ func runServe(ctx context.Context, cfg config.Config, insecureHTTP bool) error {
 	masterKey, err := masterkey.Load(ctx, store, cfg.MasterKeyFile)
 	if err != nil {
 		return err
+	}
+	if restored != nil {
+		if err := jobs.SaveRun(ctx, store, jobs.BackupRestoreJob, *restored); err != nil {
+			return err
+		}
+		audit.NewRecorder(store, time.Now, logger).Record(ctx, audit.Event{Action: audit.BackupRestore, TargetType: "backup",
+			TargetID: restored.File, System: "restart", Meta: map[string]any{"ok": restored.OK, "error": restored.Error}})
 	}
 	// Páginas sin indexar (las de antes de la búsqueda, o un índice dañado): se reconstruye al
 	// arrancar, porque el índice es derivado (SPEC §9.7).
@@ -407,7 +430,8 @@ func runServe(ctx context.Context, cfg config.Config, insecureHTTP bool) error {
 		return err
 	}
 	backupsSvc := backups.NewService(store, rec, masterKey, backups.Options{Fixed: fixed, DB: db.Read, StorageDir: cfg.StorageDir(),
-		Dir: cfg.BackupDir(), KeyFile: cfg.Backup.KeyFile, Notify: backupNotice(store, mailer, cfg.BaseURL, logger), Now: time.Now, Log: logger})
+		Dir: cfg.BackupDir(), KeyFile: cfg.Backup.KeyFile, Notify: backupNotice(store, mailer, cfg.BaseURL, logger), Now: time.Now, Log: logger,
+		Restart: func() { restartRequested.Store(true); stopServe() }})
 	// La copia de la auditoría fuera de la wiki (§11.2).
 	sink, err := auditSink(cfg)
 	if err != nil {
@@ -483,7 +507,13 @@ func runServe(ctx context.Context, cfg config.Config, insecureHTTP bool) error {
 	}
 	shutdown, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
-	return srv.Shutdown(shutdown)
+	if err := srv.Shutdown(shutdown); err != nil {
+		return err
+	}
+	if restartRequested.Load() {
+		return errRestart
+	}
+	return nil
 }
 
 // backupFixed es la configuración de respaldos que trae el archivo (§13.3): lo que fija gana

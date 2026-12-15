@@ -142,6 +142,18 @@ docker compose exec kudawiki /kudawiki version       # confirmar la versión
 
 Si instalaste desde un clon del repositorio (por ejemplo `/opt/kudawiki`), antes de esos pasos trae el `compose.yaml` y el `.env.example` nuevos con `git pull` y, desde la carpeta `deploy/`, compara tu `.env` con `.env.example` por si hay variables nuevas. Leer las notas de la versión en [Releases](https://github.com/athomo001/kudawiki/releases) antes de actualizar; cómo volver atrás está en [deploy/README.md](deploy/README.md#actualizar).
 
+Si la instalación es **desde el código fuente** (imagen `dev`), no hay `pull`: se trae el código nuevo y se vuelve a armar la imagen. Desde la raíz del clon:
+
+```sh
+git pull                                             # o una versión fija: git fetch --tags && git checkout v1.7.0
+docker build -t ghcr.io/athomo001/kudawiki:dev .     # arma la imagen con el código nuevo
+cd deploy                                            # comparar .env con .env.example por si hay variables nuevas
+docker compose run --rm kudawiki migrate --dry-run   # qué cambia en la base, sin tocarla
+docker compose up -d                                 # respalda la base antes de migrar y arranca con la imagen nueva
+```
+
+En PowerShell son los mismos comandos. Los datos y las llaves están en los volúmenes y no se tocan al rearmar la imagen. `version` dice `dev`; para que diga la versión, `docker build --build-arg VERSION=1.7.0 …`.
+
 El contenedor se llama `kudawiki` y viene endurecido: solo lectura, sin privilegios ni capacidades, la llave montada aparte y de solo lectura, con límites de memoria y de procesos.
 
 ## Versiones

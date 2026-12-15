@@ -79,6 +79,11 @@ personas distintas, de modo que cualquiera 3 de 5 la reconstruyan:
 docker compose exec kudawiki /kudawiki masterkey split --shares 5 --threshold 3
 ```
 
+O guardar el archivo entero, fuera del servidor: `docker cp kudawiki:/keys/master.key .` lo copia
+a la carpeta actual, y de ahí se lleva con `scp` o WinSCP. Es un archivo, no una contraseña, y la
+wiki no lo deja descargar: hace falta también para pasar la wiki a otro servidor. Detalles en
+[docs/operacion/respaldos-y-recuperacion.md](../docs/operacion/respaldos-y-recuperacion.md#sacar-la-master_key-del-servidor).
+
 Después: entrar con el superadmin, activar el segundo factor en *Mi perfil* y correr
 `docker compose exec kudawiki /kudawiki doctor --security` para ver qué falta.
 

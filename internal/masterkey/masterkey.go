@@ -33,6 +33,7 @@ type store interface {
 	MasterKeyVersions(ctx context.Context) ([]repo.MasterKeyVersion, error)
 	AddMasterKeyVersion(ctx context.Context, version int, check []byte) error
 	RetireMasterKeyVersion(ctx context.Context, version int) error
+	ReviveMasterKeyVersion(ctx context.Context, version int) error
 	SecretsAt(ctx context.Context, version, limit int) ([]repo.Secret, error)
 	SecretsNotAt(ctx context.Context, version int) (int, error)
 	ResealSecrets(ctx context.Context, from, to int, secrets []repo.Secret) error
@@ -158,6 +159,28 @@ func Rotate(ctx context.Context, s store, keyFile string, backup func() (string,
 		return r, err
 	}
 	return r, s.RetireMasterKeyVersion(ctx, from.Version)
+}
+
+// Adopt pasa una base de otra instalación a la llave to: re-cifra con to todo lo que cifró from
+// (la llave de esa instalación, que tiene que ser una de sus versiones vigentes) y retira from.
+// Es para restaurar en este servidor el respaldo de otro: from se usa en memoria y no se guarda.
+func Adopt(ctx context.Context, s store, from, to []byte) (int, error) {
+	old, err := Check(ctx, s, from)
+	if err != nil {
+		return 0, err
+	}
+	next, err := register(ctx, s, to)
+	if err != nil {
+		return 0, err
+	}
+	if err := s.ReviveMasterKeyVersion(ctx, next.Version); err != nil {
+		return 0, err
+	}
+	n, err := Reseal(ctx, s, old, next)
+	if err != nil {
+		return n, err
+	}
+	return n, s.RetireMasterKeyVersion(ctx, old.Version)
 }
 
 // register es la versión de la llave nueva: la que ya tiene si se retoma, o la siguiente.

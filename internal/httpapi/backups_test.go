@@ -1,8 +1,12 @@
 package httpapi
 
 import (
+	"bytes"
+	"context"
 	"encoding/json"
+	"mime/multipart"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -11,6 +15,9 @@ import (
 
 	"github.com/athomo001/kudawiki/internal/backup"
 	"github.com/athomo001/kudawiki/internal/backups"
+	"github.com/athomo001/kudawiki/internal/crypto"
+	"github.com/athomo001/kudawiki/internal/masterkey"
+	"github.com/athomo001/kudawiki/internal/repo"
 )
 
 type backupsOut struct {
@@ -49,6 +56,7 @@ func TestBackupsAdmin(t *testing.T) {
 			{"DELETE", "/api/admin/backups/kudawiki-daily-20261103-030000.tar.zst", ""},
 			{"GET", "/api/admin/backups/kudawiki-daily-20261103-030000.tar.zst", ""},
 			{"GET", "/api/admin/backups/kudawiki-daily-20261103-030000.tar.zst/download", ""},
+			{"POST", "/api/admin/backups/import?check=1", ""},
 		} {
 			want := http.StatusNotFound
 			if who == "" {
@@ -224,6 +232,173 @@ func TestBackupDownload(t *testing.T) {
 	}
 	if n := f.count(t, `SELECT COUNT(*) FROM audit_log WHERE action = 'backup.download' AND target_id = ? AND actor_id = ?`, name, f.users["super"]); n != 1 {
 		t.Errorf("audit: %d events", n)
+	}
+}
+
+// Subir un respaldo sacado a otro lado: el .tar.zst del panel o la copia cifrada del destino.
+// Lo que no es un respaldo íntegro no queda en la carpeta.
+func TestBackupImport(t *testing.T) {
+	f := newFixture(t)
+	if w := f.do("super", "POST", "/api/admin/backups", ""); w.Code != http.StatusAccepted {
+		t.Fatalf("run: %d %s", w.Code, w.Body)
+	}
+	orig := f.backupsState(t).Backups[0].Name
+	plain, err := os.ReadFile(filepath.Join(f.backupDir, orig))
+	if err != nil {
+		t.Fatal(err)
+	}
+	const path = "/api/admin/backups/import"
+	if w := f.uploadTo("super", path, orig, plain); w.Code != http.StatusUnauthorized || !strings.Contains(w.Body.String(), "reauth_required") {
+		t.Fatalf("without reauth: %d %s", w.Code, w.Body)
+	}
+	f.reauth(t, "super")
+	if w := f.do("super", "POST", path+"?check=1", ""); w.Code != http.StatusNoContent {
+		t.Fatalf("check: %d %s", w.Code, w.Body)
+	}
+
+	cut := plain[:len(plain)/2]
+	for name, data := range map[string][]byte{"basura": []byte("x"), "cortado": cut} {
+		if w := f.uploadTo("super", path, name, data); w.Code != http.StatusUnprocessableEntity || !strings.Contains(w.Body.String(), "backup_file_invalid") {
+			t.Errorf("%s: %d %s", name, w.Code, w.Body)
+		}
+	}
+	if n := len(f.backupsState(t).Backups); n != 1 {
+		t.Fatalf("a rejected upload stayed: %d backups", n)
+	}
+
+	// La copia cifrada del destino externo se descifra con la llave de respaldo.
+	keyFile := filepath.Join(f.backupDir, "backup.key")
+	if err := backup.GenerateKey(keyFile); err != nil {
+		t.Fatal(err)
+	}
+	key, _ := backup.LoadKey(keyFile)
+	encPath, err := backup.EncryptFile(filepath.Join(f.backupDir, orig), key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	enc, _ := os.ReadFile(encPath)
+	os.Remove(encPath)
+
+	for name, data := range map[string][]byte{"plain": plain, "enc": enc} {
+		w := f.uploadTo("super", path, name, data)
+		var e backup.Entry
+		if err := json.Unmarshal(w.Body.Bytes(), &e); err != nil || w.Code != http.StatusCreated || e.Kind != backup.Imported {
+			t.Fatalf("%s: %d %s", name, w.Code, w.Body)
+		}
+		if got, _ := os.ReadFile(filepath.Join(f.backupDir, e.Name)); !bytes.Equal(got, plain) {
+			t.Errorf("%s: stored file differs from the original backup", name)
+		}
+	}
+	if n := len(f.backupsState(t).Backups); n != 3 {
+		t.Errorf("want the original and two imported, got %d", n)
+	}
+	if n := f.count(t, `SELECT COUNT(*) FROM audit_log WHERE action = 'backup.import' AND actor_id = ?`, f.users["super"]); n != 2 {
+		t.Errorf("audit: %d events", n)
+	}
+}
+
+// Restaurar desde el panel revisa el respaldo antes de tocar nada: uno de otra instalación (otra
+// llave maestra) no arrancaría, así que se rechaza sin dejar la marca. Uno propio deja la marca
+// que el servidor restaura al reiniciar.
+func TestBackupRestoreFromPanel(t *testing.T) {
+	f := newFixture(t)
+	run := func() string {
+		t.Helper()
+		if w := f.do("super", "POST", "/api/admin/backups", ""); w.Code != http.StatusAccepted {
+			t.Fatalf("run: %d %s", w.Code, w.Body)
+		}
+		for _, b := range f.backupsState(t).Backups {
+			return b.Name
+		}
+		t.Fatal("no backup")
+		return ""
+	}
+	if _, err := f.db.Write.Exec(`INSERT INTO master_key_versions (version, key_check) VALUES (1, ?)`, crypto.KeyCheck(testKey.Key)); err != nil {
+		t.Fatal(err)
+	}
+	ours := run()
+	time.Sleep(1100 * time.Millisecond) // otro nombre: la hora va al segundo
+	// Otra instalación: la misma base, pero todo re-cifrado con otra llave.
+	if _, err := masterkey.Adopt(context.Background(), repo.New(f.db), testKey.Key, bytes.Repeat([]byte{2}, 32)); err != nil {
+		t.Fatal(err)
+	}
+	other := run()
+	marker := filepath.Join(f.backupDir, ".restore-pending")
+
+	if w := f.do("super", "POST", "/api/admin/backups/"+ours+"/restore", ""); w.Code != http.StatusUnauthorized {
+		t.Fatalf("without reauth: %d %s", w.Code, w.Body)
+	}
+	f.reauth(t, "super")
+	for _, name := range []string{"kudawiki-daily-20990101-000000.tar.zst", "..%2Fwiki.db"} {
+		if w := f.do("super", "POST", "/api/admin/backups/"+name+"/restore", ""); w.Code != http.StatusNotFound {
+			t.Errorf("%s: %d", name, w.Code)
+		}
+	}
+	if w := f.do("super", "POST", "/api/admin/backups/"+other+"/restore", ""); w.Code != http.StatusUnprocessableEntity ||
+		!strings.Contains(w.Body.String(), "backup_other_key") {
+		t.Fatalf("other key: %d %s", w.Code, w.Body)
+	}
+	if _, err := os.Stat(marker); err == nil {
+		t.Fatal("a rejected restore left the marker")
+	}
+	// Con la master.key de la otra instalación se arma una copia re-cifrada con la de este
+	// servidor; con otra llave, no.
+	withKey := func(name string, key []byte) *httptest.ResponseRecorder {
+		var body bytes.Buffer
+		mw := multipart.NewWriter(&body)
+		part, _ := mw.CreateFormFile("master_key", "master.key")
+		part.Write(key)
+		mw.Close()
+		r := httptest.NewRequest("POST", "/api/admin/backups/"+name+"/restore", &body)
+		r.Header.Set("Origin", origin)
+		r.Header.Set("Content-Type", mw.FormDataContentType())
+		r.AddCookie(f.cookies["super"])
+		w := httptest.NewRecorder()
+		f.h.ServeHTTP(w, r)
+		return w
+	}
+	if w := withKey(other, bytes.Repeat([]byte{3}, 32)); w.Code != http.StatusUnprocessableEntity || !strings.Contains(w.Body.String(), "backup_key_mismatch") {
+		t.Fatalf("wrong key: %d %s", w.Code, w.Body)
+	}
+	if w := withKey(other, bytes.Repeat([]byte{2}, 32)); w.Code != http.StatusAccepted {
+		t.Fatalf("with its key: %d %s", w.Code, w.Body)
+	}
+	rekeyed, _ := os.ReadFile(marker)
+	if !strings.HasPrefix(string(rekeyed), "kudawiki-imported-") {
+		t.Fatalf("marker: %q, want a re-keyed imported backup", rekeyed)
+	}
+	if w := f.do("super", "POST", "/api/admin/backups/"+ours+"/restore", ""); w.Code != http.StatusConflict {
+		t.Errorf("a second restore before restarting: %d", w.Code)
+	}
+}
+
+// Un respaldo propio deja la marca, y TakePending la consume.
+func TestBackupRestoreOwn(t *testing.T) {
+	f := newFixture(t)
+	if _, err := f.db.Write.Exec(`INSERT INTO master_key_versions (version, key_check) VALUES (1, ?)`, crypto.KeyCheck(testKey.Key)); err != nil {
+		t.Fatal(err)
+	}
+	if w := f.do("super", "POST", "/api/admin/backups", ""); w.Code != http.StatusAccepted {
+		t.Fatalf("run: %d %s", w.Code, w.Body)
+	}
+	ours := f.backupsState(t).Backups[0].Name
+	marker := filepath.Join(f.backupDir, ".restore-pending")
+	f.reauth(t, "super")
+	if w := f.do("super", "POST", "/api/admin/backups/"+ours+"/restore", ""); w.Code != http.StatusAccepted {
+		t.Fatalf("restore: %d %s", w.Code, w.Body)
+	}
+	if got, _ := os.ReadFile(marker); string(got) != ours {
+		t.Errorf("marker: %q, want %q", got, ours)
+	}
+	path, ok, err := backup.TakePending(f.backupDir)
+	if err != nil || !ok || filepath.Base(path) != ours {
+		t.Errorf("take: %q %v %v", path, ok, err)
+	}
+	if _, err := os.Stat(marker); err == nil {
+		t.Error("taking the marker must remove it")
+	}
+	if n := f.count(t, `SELECT COUNT(*) FROM audit_log WHERE action = 'backup.restore_request' AND target_id = ?`, ours); n != 1 {
+		t.Errorf("audit: %d", n)
 	}
 }
 

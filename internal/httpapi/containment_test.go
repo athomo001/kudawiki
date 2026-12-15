@@ -487,7 +487,8 @@ func TestEveryRouteIsInTheMatrix(t *testing.T) {
 		// Respaldos y Borrar todo, del superadmin (F8-B): TestBackupsAdmin y TestReset. Borrar un
 		// respaldo (F8-B.6): TestBackupsAdmin (404 a todos menos al superadmin) y TestBackupDelete.
 		"GET /api/admin/backups", "POST /api/admin/backups", "PUT /api/admin/backups/settings", "POST /api/admin/reset",
-		"DELETE /api/admin/backups/{name}",
+		"DELETE /api/admin/backups/{name}", "POST /api/admin/backups/import",
+		"POST /api/admin/backups/{name}/restore",
 		// Bajar un respaldo (F8-B.7): TestBackupsAdmin (404 a todos menos al superadmin) y TestBackupDownload.
 		"GET /api/admin/backups/{name}", "GET /api/admin/backups/{name}/download",
 		// Traslado entre áreas, del superadmin: TestTransfer.
