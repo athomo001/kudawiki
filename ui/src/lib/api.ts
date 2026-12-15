@@ -468,7 +468,7 @@ export type SharedItem = { id: string; title: string; description: string; icon:
 export type SharedArticle = SharedItem & { html: string; toc: Heading[] | null; lang: string; updated_by: string; owner: string };
 // Documentos sellados (§6). Cerrado, solo lo que se guarda en claro: la ruta, el área y el
 // autor; el título y el contenido van cifrados y llegan solo con el documento abierto en la sesión.
-export type SealedRef = { id: string; slug: string };
+export type SealedRef = { id: string; slug: string; author: string; mine: boolean }; // mine: false, me lo compartieron
 export type SealedDoc = {
   id: string;
   slug: string;
@@ -476,15 +476,9 @@ export type SealedDoc = {
   author: string;
   is_author: boolean;
   locked: boolean;
-  needs_password: boolean; // recibido en una baja (§8.4): su autor pone una contraseña nueva
-  can_admin_open: boolean;
-  can_delete: boolean;
   grant: '' | 'read' | 'edit'; // el acceso que le dieron a quien mira (§6.1)
-  can_grant: boolean; // el autor y el superadmin dan y quitan accesos (§19.1)
   has_vault: boolean;
-  has_password: boolean;
-  can_declassify: boolean; // solo el superadmin (§6.1)
-  reset?: SealedReset; // solo para el autor y el superadmin
+  has_password: boolean; // false: lo abre la sesión de su autor (§6.2)
   title?: string;
   markdown?: string;
   html?: string;
@@ -498,9 +492,6 @@ export type SealedDoc = {
 export type SealedGrant = { user_id: string; full_name: string; email: string; permission: 'read' | 'edit'; created_at: string };
 export type MySealed = { id: string; slug: string; area: { slug: string; name: string; personal: boolean }; author: string; access: 'author' | 'read' | 'edit'; updated_at: string };
 export type SealedRevision = { revision: number; author: string; created_at: string };
-// En qué va el restablecimiento de la contraseña (§6.3): pedido por el autor o aprobado (24 h).
-export type SealedReset = '' | 'requested' | 'approved';
-export type AdminSealed = { id: string; slug: string; area: { slug: string; name: string; personal: boolean }; author: string; updated_at: string; reset: SealedReset };
 export type SharedHit = { id: string; title: string; area: { name: string }; snippet: { text: string; hit?: boolean }[] };
 
 // Rango de cada rol: el nivel más alto que puede leer y asignar (SPEC §3.2).

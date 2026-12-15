@@ -13,6 +13,7 @@ import (
 	"image/jpeg"
 	"image/png"
 	"io"
+	"io/fs"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -291,12 +292,19 @@ func (s *Service) ReadUpload(filename string, body io.Reader) (name, mime string
 	return cleanName(filename), mime, data, nil
 }
 
-// encPath: storage/ws_<área>/<id>.enc, la media de los sellados (SPEC §13.2).
-func (s *Service) encPath(wsID, id string) string { return s.path(wsID, id, false) + ".enc" }
+// encPath es dónde está el archivo de un sellado: storage/ws_<área>/sealed/<autor>/<id>.enc, una
+// carpeta por persona (SPEC §13.2). Los de antes de la migración 0051 siguen en ws_<área>/<id>.enc.
+func (s *Service) encPath(wsID, id string) string {
+	dir := filepath.Join(s.dir, "ws_"+wsID)
+	if found, _ := fs.Glob(os.DirFS(dir), "sealed/*/"+id+".enc"); len(found) > 0 {
+		return filepath.Join(dir, filepath.FromSlash(found[0]))
+	}
+	return s.path(wsID, id, false) + ".enc"
+}
 
-// PutEncrypted guarda un archivo ya cifrado de un sellado. Nunca pisa uno que existe.
-func (s *Service) PutEncrypted(wsID, id string, data []byte) error {
-	dst := s.encPath(wsID, id)
+// PutEncrypted guarda un archivo ya cifrado en la carpeta del autor. Nunca pisa uno que existe.
+func (s *Service) PutEncrypted(wsID, authorID, id string, data []byte) error {
+	dst := filepath.Join(s.dir, "ws_"+wsID, "sealed", authorID, id+".enc")
 	if err := os.MkdirAll(filepath.Dir(dst), 0o700); err != nil {
 		return err
 	}
@@ -347,8 +355,8 @@ func cleanName(name string) string {
 }
 
 // MoveFiles lleva archivos de un área a otra en el disco: el traslado de páginas (§4.13). Mueve
-// el archivo, su miniatura y el .enc de un sellado, el que exista de cada id. Un id que no está
-// se salta: doctor lo encuentra como archivo faltante.
+// el archivo y su miniatura; los sellados no viajan con las páginas (§6.1). Un id que no está se
+// salta: doctor lo encuentra como archivo faltante.
 func (s *Service) MoveFiles(fromWs, toWs string, ids []string) error {
 	if len(ids) == 0 {
 		return nil
@@ -361,7 +369,6 @@ func (s *Service) MoveFiles(fromWs, toWs string, ids []string) error {
 		for _, p := range [][2]string{
 			{s.path(fromWs, id, false), s.path(toWs, id, false)},
 			{s.path(fromWs, id, true), s.path(toWs, id, true)},
-			{s.encPath(fromWs, id), s.encPath(toWs, id)},
 		} {
 			if err := os.Rename(p[0], p[1]); err != nil && !errors.Is(err, os.ErrNotExist) {
 				errs = errors.Join(errs, err)

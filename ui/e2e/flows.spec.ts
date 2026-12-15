@@ -51,6 +51,61 @@ test.describe('editora', () => {
     expect(csp).toEqual([]);
   });
 
+  test('sellar desde el editor lleva lo escrito y no deja el borrador sin cifrar', async ({ page }) => {
+    await page.goto('/w/ti/new');
+    await page.getByLabel('Título').fill('Contrato');
+    await page.getByLabel('Ruta').fill('e2e/sellado');
+    const draft = page.waitForResponse((r) => r.request().method() === 'PUT' && r.url().endsWith('/drafts/e2e/sellado'), { timeout: 20_000 });
+    await page.locator('.editor-source .cm-content').fill('Texto reservado.');
+    expect((await draft).ok()).toBe(true);
+    await page.getByRole('button', { name: 'Sellar documento' }).click();
+    await expect(page).toHaveURL(/\/w\/ti\/sealed\/new$/);
+    await expect(page.getByLabel('Ruta')).toHaveValue('e2e/sellado');
+    await expect(page.locator('.sealed-path')).toContainText('ti / Sellados /');
+    await expect(page.getByLabel('Título')).toHaveValue('Contrato');
+    await expect(page.getByLabel('Contenido (Markdown)')).toHaveValue('Texto reservado.');
+    expect((await page.request.get('/api/w/ti/drafts/e2e/sellado')).status()).toBe(404);
+    await page.getByLabel('Contraseña del documento').fill('una-clave-larga-e2e');
+    await page.getByLabel('Repite la contraseña').fill('una-clave-larga-e2e');
+    // Sin aceptar que la contraseña no se recupera, no se sella.
+    await page.getByRole('button', { name: 'Sellar', exact: true }).click();
+    await expect(page).toHaveURL(/\/sealed\/new$/);
+    await page.getByLabel('Entiendo que sin la contraseña').check();
+    await page.getByRole('button', { name: 'Sellar', exact: true }).click();
+    await expect(page).toHaveURL(/\/w\/ti\/sealed\/(?!new)/);
+    await expect(page.getByText('Texto reservado.')).toBeVisible();
+  });
+
+  test('los sellados tienen su sección con carpetas, y el de la sesión abre sin contraseña', async ({ page, browser }) => {
+    const csp = watchCSP(page);
+    await page.goto('/w/ti/sealed/new');
+    await page.getByLabel('Ruta').fill('privado/claves/router');
+    await page.getByLabel('Título').fill('Router');
+    await page.getByLabel('Contenido (Markdown)').fill('Nota privada.');
+    await page.getByLabel('Con mi sesión abierta').check();
+    await expect(page.getByText('pierdes el documento para siempre')).toBeHidden();
+    await page.getByRole('button', { name: 'Sellar', exact: true }).click();
+    await expect(page.getByText('Nota privada.')).toBeVisible();
+
+    // Desde el inicio: las carpetas cerradas, se abren y llevan al documento.
+    await page.goto('/w/ti');
+    const section = page.getByRole('region', { name: 'Sellados' });
+    await section.getByRole('button', { name: 'privado' }).click();
+    await section.getByRole('button', { name: 'claves' }).click();
+    await section.getByRole('link', { name: 'router' }).click();
+    await expect(page.getByText('Nota privada.')).toBeVisible();
+    expect(csp).toEqual([]);
+
+    // Ni el superadmin sabe que existe.
+    const id = page.url().split('/').pop();
+    const other = await (await browser.newContext({ storageState: authFile('super'), baseURL: BASE_URL })).newPage();
+    expect((await other.request.get(`/api/sealed/${id}`)).status()).toBe(404);
+    await other.goto(`/sealed/${id}`);
+    await expect(other.getByRole('heading', { level: 1 })).toBeVisible();
+    await expect(other.getByText('Nota privada.')).toHaveCount(0);
+    await other.context().close();
+  });
+
   test('el modo visual funciona bajo la CSP y vuelve a Markdown sin perder nada', async ({ page }) => {
     const csp = watchCSP(page);
     await page.goto('/w/ti/new');

@@ -4,6 +4,7 @@
   import {
     api,
     ApiError,
+    canEdit,
     codeOf,
     mediaMarkdown,
     rankOf,
@@ -27,6 +28,7 @@
   import { syncScroll } from '../lib/scrollsync';
   import { t, errorText, locale } from '../lib/i18n/index.svelte';
   import { navigate, route } from '../lib/router.svelte';
+  import { handToSeal } from '../lib/seal';
   import Icon from '../components/Icon.svelte';
   import DiffView from '../components/DiffView.svelte';
   import Dialog from '../components/Dialog.svelte';
@@ -335,6 +337,24 @@
     navigate(back);
   }
 
+  // Sellar lo que se está escribiendo (§6.1): sigue en el formulario de sellar. El borrador
+  // autoguardado va sin cifrar, así que si no se puede borrar no se sigue.
+  async function seal() {
+    if (mode === 'visual') visual?.flush();
+    error = '';
+    closed = true;
+    await saving;
+    try {
+      if (draftSlug) await api('DELETE', `/w/${area.slug}/drafts/${draftSlug}`);
+    } catch (e) {
+      closed = false;
+      error = errorText(codeOf(e));
+      return;
+    }
+    handToSeal({ slug: path.trim(), title, markdown });
+    navigate(`/w/${area.slug}/sealed/new`);
+  }
+
   const timeOf = (iso: string) => new Intl.DateTimeFormat(locale(), { timeStyle: 'short' }).format(new Date(iso));
 
   // Aviso de edición concurrente (§4.11): quién más tiene la página abierta en el editor. El
@@ -636,6 +656,9 @@
       <button type="button" class="editor-btn" onclick={() => (choosing = true)}><Icon name="template" size={16} /> {t('templates.use')}</button>
     {/if}
     <button type="button" class="editor-btn" onclick={() => (guide = true)}><Icon name="help" size={16} /> {t('mdguide.open')}</button>
+    {#if !slug && !proposal && canEdit(area) && !area.audit}
+      <button type="button" class="editor-btn" title={t('sealed.from_editor_hint')} onclick={seal}><Icon name="lock" size={16} /> {t('sealed.new')}</button>
+    {/if}
     <button type="button" class="editor-btn" onclick={discard}>{t('editor.discard')}</button>
     <button type="submit" class="editor-btn editor-save" disabled={busy}>
       {#if busy}{proposing || resend ? t('editor.sending') : t('common.saving')}

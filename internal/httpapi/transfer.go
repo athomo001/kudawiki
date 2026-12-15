@@ -33,7 +33,7 @@ func previewJSON(p transfer.Preview) map[string]any {
 		links[i] = map[string]string{"from": l.FromSlug, "to": l.ToSlug}
 	}
 	nonNil := func(s []string) []string { return append([]string{}, s...) }
-	return map[string]any{"pages": plans(p.Pages), "sealed": plans(p.Sealed), "taken": nonNil(p.Impact.Taken), "broken_links": links,
+	return map[string]any{"pages": plans(p.Pages), "taken": nonNil(p.Impact.Taken), "broken_links": links,
 		"proposals": p.Impact.Proposals, "shares": p.Impact.Shares, "reads": p.Impact.Reads, "lose": nonNil(p.Lose), "gain": nonNil(p.Gain)}
 }
 

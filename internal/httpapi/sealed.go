@@ -15,8 +15,8 @@ import (
 )
 
 // Documentos sellados (SPEC §6, §14). En el área: listar los que quien pide ve (para su árbol) y
-// sellar uno nuevo. Fuera del área, por id: quien lo abre puede no ser miembro (el superadmin,
-// y desde F7.2 las personas con acceso), así que la regla de quién lo ve está en repo, no en el
+// sellar uno nuevo. Fuera del área, por id: quien lo abre puede no ser miembro (las
+// personas con acceso, F7.2), así que la regla de quién lo ve está en repo, no en el
 // Scope (ADR-0011). Nada de esto se guarda en la cache HTTP (§6).
 func (a api) sealedAreaRoutes(r chi.Router) {
 	r.Get("/sealed", a.sealedInArea)
@@ -33,10 +33,6 @@ func (a api) sealedRoutes(r chi.Router) {
 	r.Get("/{id}/grants", a.sealedGrants)
 	r.Post("/{id}/grants", a.grantSealed)
 	r.Delete("/{id}/grants/{user_id}", a.revokeSealed)
-	r.Post("/{id}/declassify", a.declassifySealed)
-	r.Post("/{id}/password-reset", a.requestSealedReset)
-	r.Post("/{id}/password-reset/approve", a.approveSealedReset)
-	r.Post("/{id}/password-reset/complete", a.completeSealedReset)
 	r.Post("/{id}/files", a.uploadSealedFile)
 	r.Get("/{id}/files/{file_id}", a.sealedFile)
 }
@@ -66,9 +62,9 @@ func (a api) sealedInArea(w http.ResponseWriter, r *http.Request) {
 		a.fail(w, r, err)
 		return
 	}
-	out := make([]map[string]string, len(list))
+	out := make([]map[string]any, len(list))
 	for i, s := range list {
-		out[i] = map[string]string{"id": s.ID, "slug": s.Slug}
+		out[i] = map[string]any{"id": s.ID, "slug": s.Slug, "author": s.Author, "mine": s.Mine}
 	}
 	w.Header().Set("Cache-Control", "no-store")
 	a.json(w, http.StatusOK, out)
@@ -80,11 +76,12 @@ func (a api) createSealed(w http.ResponseWriter, r *http.Request) {
 		Title    string `json:"title"`
 		Markdown string `json:"markdown"`
 		Password string `json:"password"`
+		Session  bool   `json:"session"` // se abre con la sesión del autor, sin contraseña (§6.2)
 	}
 	if !a.decode(w, r, &in) {
 		return
 	}
-	id, err := a.Sealed.Create(r.Context(), scopeOf(r), currentUser(r).ID, sessionOf(r), strings.TrimSpace(in.Slug), in.Password,
+	id, err := a.Sealed.Create(r.Context(), scopeOf(r), currentUser(r).ID, sessionOf(r), strings.TrimSpace(in.Slug), in.Password, in.Session,
 		sealed.Content{Title: in.Title, Markdown: in.Markdown})
 	if err != nil {
 		a.fail(w, r, err)
@@ -103,14 +100,7 @@ func (a api) sealedDoc(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	out := map[string]any{"id": d.ID, "slug": d.Slug, "area": map[string]any{"slug": d.WsSlug, "name": d.WsName, "personal": d.Personal},
-		"author": d.Author, "is_author": d.IsAuthor, "locked": !open, "needs_password": d.IsAuthor && !d.HasPassword,
-		"can_admin_open": d.IsAreaAdmin || u.IsGlobalAdmin, "can_delete": d.IsAuthor || d.IsAreaAdmin || u.IsGlobalAdmin,
-		"grant": d.Grant, "can_grant": d.IsAuthor || u.IsGlobalAdmin, "has_vault": u.HasVault,
-		"can_declassify": u.IsGlobalAdmin, "has_password": d.HasPassword}
-	// En qué va el restablecimiento de la contraseña (§6.3): solo para el autor y el superadmin.
-	if d.IsAuthor || u.IsGlobalAdmin {
-		out["reset"] = a.Sealed.ResetState(d.ResetRequested, d.ResetExpires)
-	}
+		"author": d.Author, "is_author": d.IsAuthor, "locked": !open, "grant": d.Grant, "has_vault": u.HasVault, "has_password": d.HasPassword}
 	if !open {
 		a.json(w, http.StatusOK, out)
 		return
@@ -121,9 +111,9 @@ func (a api) sealedDoc(w http.ResponseWriter, r *http.Request) {
 		a.fail(w, r, err)
 		return
 	}
-	// Quien no es del área (el superadmin) no tiene a dónde ir con los [[enlaces]]: van como texto.
+	// Quien lo recibió puede no ser del área: sus [[enlaces]] van como texto.
 	opts := wiki.Options{LinksAsText: true}
-	if d.IsAuthor || d.IsAreaAdmin {
+	if d.IsAuthor {
 		opts = wiki.Options{Base: "/w/" + d.WsSlug}
 	}
 	html, toc, err := wiki.Render(v.Content.Markdown, opts)
@@ -137,43 +127,21 @@ func (a api) sealedDoc(w http.ResponseWriter, r *http.Request) {
 	a.json(w, http.StatusOK, out)
 }
 
-// unlockSealed abre el documento en esta sesión: con su contraseña, o como admin con la llave
-// maestra, lo que pide la sesión reautenticada (§6.2, §8.2). Un sellado recibido en una baja no
-// tiene contraseña: la primera vez su autor la pone, también con la sesión reautenticada (§8.4).
+// unlockSealed abre el documento en esta sesión: con su contraseña, o con la clave de bóveda de
+// quien lo recibió (§6.2). El que se abre con la sesión de su autor no pasa por aquí.
 func (a api) unlockSealed(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		Password string `json:"password"`
 		VaultKey string `json:"vault_key"`
-		AsAdmin  bool   `json:"as_admin"`
 	}
 	if !a.decode(w, r, &in) {
 		return
 	}
 	u, id, session := currentUser(r), chi.URLParam(r, "id"), sessionOf(r)
-	// Primero, que exista para quien pide (si no, el 404 de siempre): a nadie se le pide
-	// reautenticarse para algo que no puede hacer.
-	d, _, err := a.Sealed.Doc(r.Context(), u, session, id)
-	if err == nil && in.AsAdmin && !d.IsAreaAdmin && !u.IsGlobalAdmin {
-		err = sealed.ErrInvalid
-	}
-	if err != nil {
-		a.fail(w, r, err)
-		return
-	}
-	switch {
-	case in.AsAdmin:
-		if !a.reauthenticated(w, r) {
-			return
-		}
-		err = a.Sealed.UnlockAsAdmin(r.Context(), u, session, id)
-	case in.VaultKey != "":
+	var err error
+	if in.VaultKey != "" {
 		err = a.Sealed.UnlockVault(r.Context(), u, session, id, in.VaultKey)
-	case d.IsAuthor && !d.HasPassword:
-		if !a.reauthenticated(w, r) {
-			return
-		}
-		err = a.Sealed.SetPassword(r.Context(), u, session, id, in.Password)
-	default:
+	} else {
 		err = a.Sealed.UnlockPassword(r.Context(), u, session, id, in.Password)
 	}
 	var limited sealed.RateLimitedError
@@ -226,7 +194,7 @@ func (a api) deleteSealed(w http.ResponseWriter, r *http.Request) {
 	a.noContent(w, r, a.Sealed.Delete(r.Context(), currentUser(r), chi.URLParam(r, "id"), in.Confirm))
 }
 
-// sealedGrants son los accesos dados: solo para el autor y el superadmin (§19.1).
+// sealedGrants son los accesos dados: solo para el autor (§6.1).
 func (a api) sealedGrants(w http.ResponseWriter, r *http.Request) {
 	list, err := a.Sealed.Grants(r.Context(), currentUser(r), chi.URLParam(r, "id"))
 	if err != nil {
@@ -284,79 +252,6 @@ func (a api) setVault(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	a.json(w, http.StatusOK, map[string]int64{"lost": lost})
-}
-
-// sealedFor es el sellado si quien pide lo ve (si no, el 404 de siempre) y allowed lo deja hacer
-// la acción (si no, 422). Va antes de pedir la reautenticación: a nadie se le pide la contraseña
-// para algo que igual no puede hacer.
-func (a api) sealedFor(w http.ResponseWriter, r *http.Request, allowed func(repo.SealedDoc, repo.User) bool) bool {
-	u := currentUser(r)
-	d, _, err := a.Sealed.Doc(r.Context(), u, sessionOf(r), chi.URLParam(r, "id"))
-	if err == nil && !allowed(d, u) {
-		err = sealed.ErrInvalid
-	}
-	if err != nil {
-		a.fail(w, r, err)
-		return false
-	}
-	return true
-}
-
-func superadmin(_ repo.SealedDoc, u repo.User) bool { return u.IsGlobalAdmin }
-func author(d repo.SealedDoc, _ repo.User) bool     { return d.IsAuthor }
-
-// declassifySealed lo convierte en una página del área (§6.1): superadmin y sesión reautenticada.
-// Responde a dónde quedó la página.
-func (a api) declassifySealed(w http.ResponseWriter, r *http.Request) {
-	if !a.sealedFor(w, r, superadmin) || !a.reauthenticated(w, r) {
-		return
-	}
-	d, err := a.Sealed.Declassify(r.Context(), currentUser(r), chi.URLParam(r, "id"))
-	if err != nil {
-		a.fail(w, r, err)
-		return
-	}
-	a.json(w, http.StatusOK, map[string]string{"area": d.WsSlug, "slug": d.Slug})
-}
-
-func (a api) requestSealedReset(w http.ResponseWriter, r *http.Request) {
-	a.noContent(w, r, a.Sealed.RequestReset(r.Context(), currentUser(r), chi.URLParam(r, "id")))
-}
-
-// approveSealedReset es del superadmin, con la sesión reautenticada (§6.3, paso 2).
-func (a api) approveSealedReset(w http.ResponseWriter, r *http.Request) {
-	if !a.sealedFor(w, r, superadmin) || !a.reauthenticated(w, r) {
-		return
-	}
-	a.noContent(w, r, a.Sealed.ApproveReset(r.Context(), currentUser(r), chi.URLParam(r, "id")))
-}
-
-// completeSealedReset es la contraseña nueva del autor. La sesión reautenticada prueba que es él:
-// por eso no hay un token en el correo (§6.3, pasos 3 a 5).
-func (a api) completeSealedReset(w http.ResponseWriter, r *http.Request) {
-	var in struct {
-		NewPassword string `json:"new_password"`
-	}
-	if !a.decode(w, r, &in) || !a.sealedFor(w, r, author) || !a.reauthenticated(w, r) {
-		return
-	}
-	a.noContent(w, r, a.Sealed.CompleteReset(r.Context(), currentUser(r), sessionOf(r), chi.URLParam(r, "id"), in.NewPassword))
-}
-
-// allSealed es la lista del superadmin (adminRoutes exige el rol): no recorre las áreas, así que
-// sin ella no llegaría a los pedidos de restablecimiento ni a lo que hay que desclasificar (§6.1).
-func (a api) allSealed(w http.ResponseWriter, r *http.Request) {
-	list, err := a.Sealed.All(r.Context())
-	if err != nil {
-		a.fail(w, r, err)
-		return
-	}
-	out := make([]map[string]any, len(list))
-	for i, s := range list {
-		out[i] = map[string]any{"id": s.ID, "slug": s.Slug, "area": map[string]any{"slug": s.WsSlug, "name": s.WsName, "personal": s.Personal},
-			"author": s.Author, "updated_at": s.UpdatedAt, "reset": a.Sealed.ResetState(s.ResetRequested, s.ResetExpires)}
-	}
-	a.json(w, http.StatusOK, out)
 }
 
 // uploadSealedFile adjunta un archivo a un sellado abierto con permiso de edición (F7.6). Responde

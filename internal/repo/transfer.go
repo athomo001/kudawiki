@@ -30,38 +30,21 @@ func likePrefix(slug string) string {
 	return strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`).Replace(slug) + "/%"
 }
 
-// SealedRef es un sellado del subárbol que se traslada: su ruta y su autor, a quien se avisa.
-type SealedInTree struct{ ID, Slug, AuthorID string }
-
-// SealedSubtree son los sellados que viven bajo esa ruta: viajan con ella, sin descifrarse.
-func (r *Repo) SealedSubtree(ctx context.Context, s Scope, root string) ([]SealedInTree, error) {
-	rows, err := r.db.Read.QueryContext(ctx, `SELECT id, slug, author_id FROM sealed_pages
-		WHERE workspace_id = ? AND (slug = ? OR slug LIKE ? ESCAPE '\') ORDER BY slug`, s.WsID, root, likePrefix(root))
-	if err != nil {
-		return nil, err
-	}
-	return collect(rows, func(row scanner) (SealedInTree, error) {
-		var x SealedInTree
-		return x, row.Scan(&x.ID, &x.Slug, &x.AuthorID)
-	})
-}
-
 // TransferImpact es lo que muestra la vista previa (§4.13) además de las rutas y los niveles.
 type TransferImpact struct {
-	Taken       []string     // rutas del destino ya ocupadas (por una página, viva o en la papelera, o un sellado)
+	Taken       []string     // rutas del destino ya ocupadas (por una página, viva o en la papelera)
 	BrokenLinks []BrokenLink // enlaces de páginas del origen que quedan rotos
 	Proposals   int          // propuestas pendientes que se cierran como retiradas
 	Shares      int          // vínculos de compartir que terminan
 	Reads       int          // solicitudes de lectura abiertas que se cierran
 }
 
-// TransferCheck arma el impacto de llevar esas páginas (ids) y sellados a esas rutas del destino.
+// TransferCheck arma el impacto de llevar esas páginas (ids) a esas rutas del destino.
 func (r *Repo) TransferCheck(ctx context.Context, from, to Scope, ids, newSlugs []string) (TransferImpact, error) {
 	var out TransferImpact
 	for _, slug := range newSlugs {
 		var taken bool
-		if err := r.db.Read.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM pages WHERE workspace_id = ?1 AND slug = ?2)
-			OR EXISTS (SELECT 1 FROM sealed_pages WHERE workspace_id = ?1 AND slug = ?2)`, to.WsID, slug).Scan(&taken); err != nil {
+		if err := r.db.Read.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM pages WHERE workspace_id = ?1 AND slug = ?2)`, to.WsID, slug).Scan(&taken); err != nil {
 			return out, err
 		}
 		if taken {
@@ -122,7 +105,6 @@ type TransferMove struct {
 	From, To Scope
 	ActorID  string
 	Pages    []TransferredPage
-	Sealed   []SealedInTree // con Slug ya en la ruta nueva
 	// Replace: los prefijos de las URL de media del origen (su slug y sus alias) y el del destino.
 	Replace map[string]string
 	At      time.Time
@@ -132,7 +114,7 @@ type TransferMove struct {
 type WithdrawnProposal struct{ ID, AuthorID, Title string }
 
 type TransferResult struct {
-	Media     []string // ids a mover en el disco, también los .enc de los sellados
+	Media     []string // ids a mover en el disco
 	Withdrawn []WithdrawnProposal
 	Ended     []EndedShare
 }
@@ -140,7 +122,7 @@ type TransferResult struct {
 // ErrChanged: entre la vista previa y el traslado alguien cambió una de las páginas.
 var ErrChanged = errors.New("transfer_changed")
 
-// TransferPages lleva las páginas y sellados de un área a otra, en una sola transacción. Viajan
+// TransferPages lleva las páginas de un área a otra, en una sola transacción. Viajan
 // el historial, la media, las etiquetas, los borradores, las visitas, las solicitudes de lectura
 // (las abiertas se cierran: su audiencia era el origen) y los cuestionarios. Las propuestas
 // pendientes se retiran, los vínculos de compartir terminan y en el origen no queda alias ni
@@ -177,21 +159,6 @@ func (r *Repo) TransferPages(ctx context.Context, m TransferMove) (TransferResul
 		return id, row.Scan(&id)
 	}); err != nil {
 		return out, err
-	}
-	if len(m.Sealed) > 0 {
-		sin, sargs := inList(sealedIDs(m.Sealed))
-		rows, err := tx.QueryContext(ctx, `SELECT id FROM sealed_media WHERE page_id IN `+sin, sargs...)
-		if err != nil {
-			return out, err
-		}
-		enc, err := collect(rows, func(row scanner) (string, error) {
-			var id string
-			return id, row.Scan(&id)
-		})
-		if err != nil {
-			return out, err
-		}
-		out.Media = append(out.Media, enc...)
 	}
 	if rows, err = tx.QueryContext(ctx, `UPDATE proposals SET status = 'withdrawn', updated_at = CURRENT_TIMESTAMP
 		WHERE status = 'pending' AND page_id IN `+in+` RETURNING id, author_id, title`, args...); err != nil {
@@ -274,20 +241,6 @@ func (r *Repo) TransferPages(ctx context.Context, m TransferMove) (TransferResul
 			return out, err
 		}
 	}
-	for _, sd := range m.Sealed {
-		var taken bool
-		if err := tx.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM pages WHERE workspace_id = ?1 AND slug = ?2 AND deleted_at IS NULL)
-			OR EXISTS (SELECT 1 FROM sealed_pages WHERE workspace_id = ?1 AND slug = ?2)`, m.To.WsID, sd.Slug).Scan(&taken); err != nil {
-			return out, err
-		}
-		if taken {
-			return out, ErrConflict
-		}
-		if _, err := tx.ExecContext(ctx, `UPDATE sealed_pages SET workspace_id = ?, slug = ? WHERE id = ? AND workspace_id = ?`,
-			m.To.WsID, sd.Slug, sd.ID, m.From.WsID); err != nil {
-			return out, err
-		}
-	}
 	// Los enlaces se arman cuando ya están todas en el destino: así los de una a otra del mismo
 	// subárbol quedan resueltos.
 	for _, p := range m.Pages {
@@ -302,14 +255,6 @@ func (r *Repo) TransferPages(ctx context.Context, m TransferMove) (TransferResul
 		}
 	}
 	return out, tx.Commit()
-}
-
-func sealedIDs(s []SealedInTree) []string {
-	out := make([]string, len(s))
-	for i, x := range s {
-		out[i] = x.ID
-	}
-	return out
 }
 
 // WorkspaceAliases son los slugs viejos de un área (B17): sus enlaces a media también se

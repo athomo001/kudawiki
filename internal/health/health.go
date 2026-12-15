@@ -11,8 +11,10 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"maps"
 	"math"
 	"os"
+	"path"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -60,7 +62,7 @@ type store interface {
 	RevisionByNumber(ctx context.Context, s repo.Scope, pageID string, n int) (repo.Revision, error)
 	ReviewProblems(ctx context.Context, s repo.Scope, now time.Time) ([]repo.ReviewProblem, error)
 	SealedMediaInArea(ctx context.Context, wsID string) ([]repo.SealedMedia, error)
-	SealedWithoutMasterKey(ctx context.Context, wsID string) ([]string, error)
+	SealedWithoutKey(ctx context.Context, wsID string) ([]string, error)
 }
 
 type Options struct {
@@ -300,23 +302,36 @@ func media(ctx context.Context, st store, o Options, sc repo.Scope, add func(che
 	if err != nil {
 		return err
 	}
-	// Un sellado sin su DEK envuelta con la MASTER_KEY (§13.7). Va la ruta y no un enlace: un
-	// sellado no es una página del árbol.
-	unkeyed, err := st.SealedWithoutMasterKey(ctx, sc.WsID)
+	// Un sellado que su autor no puede abrir (§13.7). Va el id: la ruta solo la ve él (§6.1).
+	unkeyed, err := st.SealedWithoutKey(ctx, sc.WsID)
 	if err != nil {
 		return err
 	}
-	for _, slug := range unkeyed {
-		add("sealed.no_master_key", Error, "", slug)
+	for _, id := range unkeyed {
+		add("sealed.no_key", Error, "", id)
 	}
-	for _, m := range sealedFiles {
-		known[m.ID+".enc"] = true
-		if _, err := os.Stat(filepath.Join(dir, m.ID+".enc")); errors.Is(err, fs.ErrNotExist) {
-			add("sealed.missing_file", Error, "", m.ID)
-		} else if err != nil {
+	// En sealed/<autor>/ (§13.2) o, los de antes, en la carpeta del área.
+	onDisk := map[string]string{}
+	for _, pattern := range []string{"sealed/*/*", "*.enc"} {
+		found, err := fs.Glob(os.DirFS(dir), pattern)
+		if err != nil {
 			return err
 		}
+		for _, f := range found {
+			onDisk[path.Base(f)] = f
+		}
 	}
+	for _, m := range sealedFiles {
+		name := m.ID + ".enc"
+		if onDisk[name] == "" {
+			add("sealed.missing_file", Error, "", m.ID)
+		}
+		delete(onDisk, name)
+	}
+	for _, f := range slices.Sorted(maps.Values(onDisk)) {
+		add("sealed.stray_file", Warning, "", f)
+	}
+	known["sealed"] = true
 	entries, err := os.ReadDir(dir)
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil
@@ -326,16 +341,12 @@ func media(ctx context.Context, st store, o Options, sc repo.Scope, add func(che
 	}
 	var stray []string
 	for _, e := range entries {
-		if !known[e.Name()] {
+		if !known[e.Name()] && !strings.HasSuffix(e.Name(), ".enc") {
 			stray = append(stray, e.Name())
 		}
 	}
 	slices.Sort(stray)
 	for _, name := range stray {
-		if strings.HasSuffix(name, ".enc") {
-			add("sealed.stray_file", Warning, "", name)
-			continue
-		}
 		add("media.stray_file", Warning, "", name)
 	}
 	return nil

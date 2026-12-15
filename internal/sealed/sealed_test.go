@@ -1,55 +1,39 @@
 package sealed
 
 import (
-	"bytes"
-	"context"
-	"errors"
-	"log/slog"
+	"os"
 	"testing"
-	"time"
 
-	"github.com/athomo001/kudawiki/internal/audit"
-	"github.com/athomo001/kudawiki/internal/crypto"
 	"github.com/athomo001/kudawiki/internal/database/dbtest"
-	"github.com/athomo001/kudawiki/internal/media"
-	"github.com/athomo001/kudawiki/internal/repo"
-	"github.com/athomo001/kudawiki/internal/workspace"
-	"github.com/oklog/ulid/v2"
 )
 
-// Abrir con la llave maestra exige un segundo factor configurado (§6.2). En httpapi los admins
-// siempre lo tienen (la fixture lo exige); aquí, un superadmin sin 2FA ni passkeys.
-func TestUnlockAsAdminNeedsSecondFactor(t *testing.T) {
-	ctx := context.Background()
-	store := repo.New(dbtest.Open(t))
-	log := slog.New(slog.DiscardHandler)
-	ws, err := workspace.NewService(store, audit.NewRecorder(store, time.Now, log), log).Create(ctx, "ti", "TI")
+// La migración 0051 (§6.2): un sellado con contraseña pierde su copia para la llave maestra; uno
+// sin contraseña, recibido en una baja y sin abrir, la conserva, o nadie lo podría abrir más.
+func TestMigrationDropsMasterCopies(t *testing.T) {
+	db := dbtest.Open(t)
+	sql, err := os.ReadFile("../database/migrations/0051_sealed_private.sql")
 	if err != nil {
 		t.Fatal(err)
 	}
-	user := func(super bool) repo.User {
-		u := repo.User{ID: ulid.Make().String(), FullName: "x", PasswordHash: "x", IsGlobalAdmin: super, IsActive: true, Locale: "es"}
-		u.Email = u.ID + "@empresa.cl"
-		if err := store.CreateUser(ctx, u); err != nil {
-			t.Fatal(err)
+	// La base ya está migrada: se vuelve al esquema de antes en lo que la migración toca.
+	for _, q := range []string{
+		`PRAGMA foreign_keys = OFF`,
+		`CREATE TABLE sealed_password_resets (page_id TEXT PRIMARY KEY)`,
+		`CREATE TRIGGER pages_slug_reserved_insert BEFORE INSERT ON pages BEGIN SELECT 1; END`,
+		`CREATE TRIGGER pages_slug_reserved_update BEFORE UPDATE ON pages BEGIN SELECT 1; END`,
+		`CREATE TRIGGER sealed_slug_reserved_insert BEFORE INSERT ON sealed_pages BEGIN SELECT 1; END`,
+		`INSERT INTO sealed_keys (page_id, holder_type, kdf_salt, wrapped_dek) VALUES ('con', 'password', x'01', x'01'), ('con', 'master', NULL, x'01'), ('sin', 'master', NULL, x'01')`,
+		string(sql),
+	} {
+		if _, err := db.Write.Exec(q); err != nil {
+			t.Fatalf("%s: %v", q, err)
 		}
-		return u
 	}
-	author, super := user(false), user(true)
-	rec := audit.NewRecorder(store, time.Now, log)
-	s := NewService(store, media.NewService(store, rec, t.TempDir(), 1<<20), rec, crypto.MasterKey{Key: bytes.Repeat([]byte{1}, 32), Version: 1}, log, time.Now)
-	id, err := s.Create(ctx, repo.Scope{WsID: ws.ID, MaxRank: 3}, author.ID, "a", "legal/contrato", "una clave bien larga", Content{Title: "t", Markdown: "m"})
-	if err != nil {
+	var got string
+	if err := db.Read.QueryRow(`SELECT group_concat(page_id || ':' || holder_type) FROM (SELECT * FROM sealed_keys ORDER BY page_id)`).Scan(&got); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.UnlockAsAdmin(ctx, super, "s", id); !errors.Is(err, ErrSecondFactor) {
-		t.Fatalf("without a second factor: %v", err)
-	}
-	super.TOTPEnabled = true
-	if err := s.UnlockAsAdmin(ctx, super, "s", id); err != nil {
-		t.Fatalf("with TOTP: %v", err)
-	}
-	if v, err := s.Read(ctx, super, "s", id, 0); err != nil || v.Content.Markdown != "m" || v.CanEdit {
-		t.Fatalf("read as admin: %+v %v", v, err)
+	if got != "con:password,sin:master" {
+		t.Errorf("keys after the migration: %s", got)
 	}
 }

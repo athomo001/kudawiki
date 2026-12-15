@@ -90,7 +90,7 @@ libre y poner el mismo en `KUDAWIKI_BASE_URL` (por ejemplo `KUDAWIKI_PORT=8090` 
 `ss -ltnp | grep :8080` en Linux, `netstat -ano | findstr :8080` en Windows.
 
 **La llave maestra hay que sacarla del servidor ahora.** Queda en el volumen `kudawiki_keys`, y sin
-ella los documentos sellados y los secretos guardados no se recuperan, ni siquiera desde un
+ella los documentos sellados sin contraseña y los secretos guardados no se recuperan, ni siquiera desde un
 respaldo (los respaldos no la llevan, a propósito). Lo recomendado es repartirla en partes entre
 personas distintas, de modo que cualquiera 3 de 5 la reconstruyan:
 

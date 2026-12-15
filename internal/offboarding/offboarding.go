@@ -144,7 +144,7 @@ func receivers(p repo.OffboardingPlan, chosen map[string]string, fallback string
 		if d.NeedsAdmin {
 			needs = append(needs, a.Slug)
 		}
-		if a.Pages+a.Sealed+a.Quizzes+a.ReadRequests == 0 {
+		if a.Pages+a.Quizzes+a.ReadRequests == 0 {
 			continue
 		}
 		pick, ok := chosen[a.WsID]
@@ -247,15 +247,11 @@ func (s *Service) complete(ctx context.Context, u repo.User, to map[string]strin
 	if err != nil {
 		return res, err
 	}
-	var pages, sealed, quizzes, reads int
+	var pages, quizzes, reads int
 	for _, t := range res.Transfers {
-		pages, sealed, quizzes, reads = pages+len(t.PageIDs), sealed+len(t.SealedIDs), quizzes+t.Quizzes, reads+t.ReadRequests
+		pages, quizzes, reads = pages+len(t.PageIDs), quizzes+t.Quizzes, reads+t.ReadRequests
 		for _, id := range t.PageIDs {
 			s.audit.Record(ctx, audit.Event{Action: audit.PageOwnerTransfer, WsID: t.WsID, TargetType: "page", TargetID: id, System: sys,
-				Meta: map[string]any{"from": u.ID, "to": t.To}})
-		}
-		for _, id := range t.SealedIDs {
-			s.audit.Record(ctx, audit.Event{Action: audit.SealedOwnerTransfer, WsID: t.WsID, TargetType: "sealed", TargetID: id, System: sys,
 				Meta: map[string]any{"from": u.ID, "to": t.To}})
 		}
 		if t.To == actorID {
@@ -271,10 +267,10 @@ func (s *Service) complete(ctx context.Context, u repo.User, to map[string]strin
 			Meta: map[string]any{"pages": res.PersonalPages, "media": len(res.PersonalMedia), "sealed": res.PersonalSealed}})
 	}
 	s.audit.Record(ctx, audit.Event{Action: audit.UserOffboardingComplete, TargetType: "user", TargetID: u.ID, System: sys,
-		Meta: map[string]any{"pages": pages, "sealed": sealed, "quizzes": quizzes, "read_requests": reads, "personal_pages": res.PersonalPages,
+		Meta: map[string]any{"pages": pages, "sealed": res.Sealed, "quizzes": quizzes, "read_requests": reads, "personal_pages": res.PersonalPages,
 			"personal_media": len(res.PersonalMedia), "personal_sealed": res.PersonalSealed, "drafts": res.Drafts, "proposals": res.Proposals}})
 	// Un archivo que no se pudo borrar ya no tiene fila: lo encuentra la salud del contenido (§13.7).
-	for _, f := range res.PersonalMedia {
+	for _, f := range append(res.PersonalMedia, res.SealedMedia...) {
 		if err := s.files.Remove(f.WsID, f.ID); err != nil {
 			s.log.Error("personal media remove failed", "workspace", f.WsID, "media", f.ID, "err", err)
 		}

@@ -7,7 +7,6 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
-	"strings"
 	"time"
 
 	"github.com/athomo001/kudawiki/internal/database"
@@ -22,13 +21,10 @@ var (
 	ErrConflict = errors.New("conflict")
 )
 
-// conflict traduce la violación de UNIQUE del driver a ErrConflict. La ruta reservada por un
-// sellado (los triggers slug_reserved de la migración 0036) da el mismo error que una ruta
-// ocupada: quien choca no se entera de que ahí hay un sellado (§6.1).
+// conflict traduce la violación de UNIQUE del driver a ErrConflict.
 func conflict(err error) error {
 	var se *sqlite.Error
-	if errors.As(err, &se) && (se.Code() == sqlite3.SQLITE_CONSTRAINT_UNIQUE ||
-		se.Code() == sqlite3.SQLITE_CONSTRAINT_TRIGGER && strings.Contains(se.Error(), "slug_reserved")) {
+	if errors.As(err, &se) && se.Code() == sqlite3.SQLITE_CONSTRAINT_UNIQUE {
 		return ErrConflict
 	}
 	return err

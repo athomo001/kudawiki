@@ -397,12 +397,10 @@ var domainErrors = map[error]int{
 	sealed.ErrConfirm:                 http.StatusUnprocessableEntity,
 	sealed.ErrLocked:                  http.StatusLocked,
 	sealed.ErrReadOnly:                http.StatusConflict, // ya sabe que existe: no es el 404 de §3.3
-	sealed.ErrSecondFactor:            http.StatusConflict,
 	sealed.ErrVaultShort:              http.StatusUnprocessableEntity,
 	sealed.ErrWrongVaultKey:           http.StatusUnprocessableEntity,
 	sealed.ErrNoUser:                  http.StatusUnprocessableEntity,
 	sealed.ErrNoVault:                 http.StatusConflict,
-	sealed.ErrNoReset:                 http.StatusConflict,
 	notify.ErrInvalidPrefs:            http.StatusUnprocessableEntity,
 	media.ErrTooLarge:                 http.StatusRequestEntityTooLarge,
 	media.ErrUnsupportedType:          http.StatusUnsupportedMediaType,

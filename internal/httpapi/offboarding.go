@@ -57,10 +57,10 @@ func (a api) startOffboarding(w http.ResponseWriter, r *http.Request) {
 		a.json(w, http.StatusOK, map[string]any{"status": "pending", "until": o.Until})
 		return
 	}
-	pages, sealed, quizzes, reads := 0, 0, 0, 0
+	pages, quizzes, reads := 0, 0, 0
 	for _, t := range o.Result.Transfers {
-		pages, sealed, quizzes, reads = pages+len(t.PageIDs), sealed+len(t.SealedIDs), quizzes+t.Quizzes, reads+t.ReadRequests
+		pages, quizzes, reads = pages+len(t.PageIDs), quizzes+t.Quizzes, reads+t.ReadRequests
 	}
-	a.json(w, http.StatusOK, map[string]any{"status": "completed", "pages": pages, "sealed": sealed, "quizzes": quizzes, "read_requests": reads,
+	a.json(w, http.StatusOK, map[string]any{"status": "completed", "pages": pages, "sealed": o.Result.Sealed, "quizzes": quizzes, "read_requests": reads,
 		"personal_pages": o.Result.PersonalPages, "personal_sealed": o.Result.PersonalSealed, "drafts": o.Result.Drafts, "proposals": o.Result.Proposals})
 }

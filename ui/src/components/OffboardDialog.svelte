@@ -42,7 +42,8 @@
   let busy = $state(false);
   let error = $state('');
 
-  const items = (a: PlanArea) => a.pages + a.sealed + a.quizzes + a.read_requests;
+  const items = (a: PlanArea) => a.pages + a.quizzes + a.read_requests;
+  const sealed = $derived(plan?.areas.reduce((n, a) => n + a.sealed, 0) ?? 0);
   const blocked = $derived(plan?.areas.some((a) => a.needs_admin) ?? false);
   const anything = $derived(plan?.areas.some((a) => items(a) > 0) ?? false);
   // Cuándo se completa: la fecha de la baja en curso, o hoy más la gracia.
@@ -107,7 +108,7 @@
           <div class="offboard-area">
             <strong>{a.name}</strong>
             <span class="muted small">
-              {t('admin.offboard_area_items', { pages: String(a.pages), sealed: String(a.sealed), quizzes: String(a.quizzes), reads: String(a.read_requests) })}
+              {t('admin.offboard_area_items', { pages: String(a.pages), quizzes: String(a.quizzes), reads: String(a.read_requests) })}
             </span>
             {#if a.admins.length}
               <label class="field">
@@ -124,6 +125,7 @@
       {/each}
 
       <h3>{t('admin.offboard_delete_title')}</h3>
+      {#if sealed}<p class="notice review-notice strong">{t('admin.offboard_sealed', { n: String(sealed) })}</p>{/if}
       <p class="muted small">
         {t('admin.offboard_delete', {
           pages: String(plan.personal_pages),

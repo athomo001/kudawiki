@@ -30,7 +30,7 @@ const trashed = "kwpapelera"
 const sharedMark = "kwajena"
 
 // Un sellado de editorTI (§6): sealedMark va en su título y su contenido, que nunca salen de las
-// rutas del área; sealedSlug, en su ruta, que ven solo el autor y los admins del área.
+// rutas del área; sealedSlug, en su ruta, que ve solo el autor.
 const (
 	sealedMark = "kwsellado"
 	sealedSlug = "kwsellslug"
@@ -411,11 +411,11 @@ func TestContainmentMatrix(t *testing.T) {
 		if strings.Contains(all, "/w/finanzas") || strings.Contains(all, "guia") {
 			t.Errorf("%s received the source path of a shared article", who)
 		}
-		// De un sellado no sale nunca el contenido; su ruta, solo para el autor y los admins del área.
+		// De un sellado no sale nunca el contenido; su ruta, solo para el autor.
 		if strings.Contains(all, sealedMark) {
 			t.Errorf("%s received the content of a sealed document", who)
 		}
-		if seen, want := strings.Contains(all, sealedSlug), who == "adminTI" || who == "editorTI"; seen != want {
+		if seen, want := strings.Contains(all, sealedSlug), who == "editorTI"; seen != want {
 			t.Errorf("%s sees the path of a sealed document: %v, want %v", who, seen, want)
 		}
 		// Lo borrado solo aparece en la papelera, y ahí solo para el admin y para quien lo borró.
@@ -452,15 +452,12 @@ func TestEveryRouteIsInTheMatrix(t *testing.T) {
 	// el superadmin desde el panel son del superadmin: TestOffboarding, TestOffboardingNow y TestSuperadminToggle.
 	// La conexión al directorio y las reglas de mapeo son del superadmin: TestLDAPAdmin y TestLDAPMappings.
 	// Cada sellado, por id, tiene su propio 404 uniforme (quién sabe que existe): TestSealed. Los
-	// accesos, la bóveda y "mis sellados" son de cada persona: TestSealedGrants. Desclasificar,
-	// restablecer la contraseña y la lista de todos los sellados: TestSealedDeclassify y TestSealedPasswordReset.
+	// accesos, la bóveda y "mis sellados" son de cada persona: TestSealedGrants.
 	// Sus archivos, con el documento abierto: TestSealedFiles.
 	// Vincular, desanclar, sincronizar, el estado y la depuración también: TestLDAPLinkAndDetach y TestLDAPSync.
 	elsewhere := []string{
 		"GET /api/sealed/{id}", "PUT /api/sealed/{id}", "DELETE /api/sealed/{id}", "POST /api/sealed/{id}/unlock", "GET /api/sealed/{id}/history",
 		"GET /api/sealed/{id}/grants", "POST /api/sealed/{id}/grants", "DELETE /api/sealed/{id}/grants/{user_id}", "GET /api/me/sealed", "POST /api/me/vault",
-		"POST /api/sealed/{id}/declassify", "POST /api/sealed/{id}/password-reset", "POST /api/sealed/{id}/password-reset/approve",
-		"POST /api/sealed/{id}/password-reset/complete", "GET /api/admin/sealed",
 		"POST /api/sealed/{id}/files", "GET /api/sealed/{id}/files/{file_id}",
 		"POST /api/admin/users/{id}/link-ldap", "POST /api/admin/workspaces/{id}/members/{user_id}/detach",
 		"GET /api/admin/ldap/status", "POST /api/admin/ldap/sync", "POST /api/admin/ldap/sync/preview", "PUT /api/admin/ldap/debug",

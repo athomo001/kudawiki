@@ -68,6 +68,12 @@
   let sharedCount = $state(0);
   // Los sellados que quien mira puede ver (§6.1): van en el árbol con su ruta; el título va cifrado.
   let sealed = $state<SealedRef[]>([]);
+  const canSeal = $derived(canEdit(area) && !area.audit);
+  // El título va cifrado: en el árbol cada uno se llama como el último tramo de su ruta.
+  const sealedRefs = $derived(sealed.filter((s) => s.mine).map((s) => ({ slug: s.slug, title: s.slug.split('/').pop()! })));
+  const sealedIds = $derived(new Map(sealed.filter((s) => s.mine).map((s) => [s.slug, s.id])));
+  const sharedSealed = $derived(sealed.filter((s) => !s.mine));
+  const openSealed = $derived(kind === 'sealed' ? sealed.find((s) => s.id === pageSlug) : undefined);
   const titles = $derived(new Map(refs.map((r) => [r.slug, r.title])));
 
   // Migas de pan (SPEC §15): área / carpetas / página. Una carpeta que no es página también lleva
@@ -306,7 +312,7 @@
     <div class="sidebar-head">
       <span class="sidebar-title">{area.name}</span>
       {#if canEdit(area)}
-        <a class="sidebar-icon" href={`${base}/new`} aria-label={t('page.new')} title={t('page.new')}><Icon name="plus" size={16} /></a>
+        <a class="sidebar-new" href={`${base}/new`} aria-label={t('page.new')}><Icon name="plus" size={20} /><span class="sidebar-tip" aria-hidden="true">{t('page.new')}</span></a>
       {/if}
     </div>
     <a class="nav-item" href={base} aria-current={sub === '' ? 'page' : undefined}><Icon name="home" size={16} /> {t(area.personal ? 'nav.home' : 'nav.area_home')}</a>
@@ -346,22 +352,33 @@
         {/if}
       </Dialog>
     {/if}
-    {#if sealed.length}
-      <ul class="sealed-list" aria-label={t('sealed.list')}>
-        {#each sealed as s (s.id)}
-          <li>
-            <a class="nav-item" href={`${base}/sealed/${s.id}`} aria-current={kind === 'sealed' && pageSlug === s.id ? 'page' : undefined}>
-              <Icon name="lock" size={14} /> <span class="sealed-slug">{s.slug}</span>
-            </a>
-          </li>
-        {/each}
-      </ul>
+    <!-- Sellados (§6.1): los propios, en sus carpetas, y los que me compartieron en esta área. -->
+    {#if sealed.length || canSeal}
+      <hr />
+      <section class="sealed-section" aria-labelledby="sealed-section-title">
+        <h2 id="sealed-section-title" class="sidebar-title"><Icon name="lock" size={14} /> {t('sealed.section')}</h2>
+        <Tree nodes={buildTree(sealedRefs)} {base} current={openSealed?.mine ? openSealed.slug : undefined} href={(n) => `${base}/sealed/${sealedIds.get(n.slug)}`} />
+        {#if sharedSealed.length}
+          <h3 class="sidebar-title">{t('sealed.shared_with_me')}</h3>
+          <ul class="sealed-list">
+            {#each sharedSealed as s (s.id)}
+              <li>
+                <a class="nav-item" href={`${base}/sealed/${s.id}`} aria-current={openSealed?.id === s.id ? 'page' : undefined}>
+                  <Icon name="page" size={15} /> <span class="nav-label">{s.slug} · {s.author}</span>
+                </a>
+              </li>
+            {/each}
+          </ul>
+        {/if}
+        {#if canSeal}
+          <a class="nav-item" href={`${base}/sealed/new`} aria-current={sub === 'sealed/new' ? 'page' : undefined}><Icon name="plus" size={16} /> {t('sealed.new')}</a>
+        {/if}
+      </section>
     {/if}
     {#if canEdit(area)}
       <hr />
       <a class="nav-item" href={`${base}/files`} aria-current={sub === 'files' ? 'page' : undefined}><Icon name="files" size={16} /> {t('files.title')}</a>
       <a class="nav-item" href={`${base}/trash`} aria-current={sub === 'trash' ? 'page' : undefined}><Icon name="trash" size={16} /> {t('trash.title')}</a>
-      <a class="nav-item" href={`${base}/sealed/new`} aria-current={sub === 'sealed/new' ? 'page' : undefined}><Icon name="lock" size={16} /> {t('sealed.new')}</a>
       <!-- En el espacio personal nada vence, y no hay miembros ni configuración que tocar (§7). -->
       {#if !area.personal}
         <a class="nav-item" href={`${base}/review`} aria-current={sub === 'review' ? 'page' : undefined}><Icon name="check" size={16} /> {t('review.nav')}</a>
@@ -409,8 +426,8 @@
           <SearchResults {area} />
         {:else if sub === 'shared' && !area.personal}
           <Shared {area} id="" onchanged={loadShared} />
-        {:else if sub === 'sealed/new' && canEdit(area) && !area.audit}
-          <SealedNew {area} oncreated={loadSealed} />
+        {:else if sub === 'sealed/new' && canSeal}
+          <SealedNew {area} refs={sealedRefs} oncreated={loadSealed} />
         {:else if sub === 'shares' && area.role === 'admin' && !area.personal}
           <Shares {area} context={adminContext} />
         {:else if kind === 'tags'}

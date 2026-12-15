@@ -13,8 +13,8 @@
   // Un documento sellado (§6). Cerrado muestra solo su ruta y cómo abrirlo; abierto, el contenido
   // que el servidor descifra para esta sesión. Nada de esto se guarda en el navegador: ni
   // borradores ni autoguardado, y el servidor responde con no-store. Edita quien lo abrió con la
-  // contraseña; con la llave maestra es solo lectura (§6.1, §6.2).
-  // inArea: se ve dentro del área (con su árbol); fuera, p. ej. el superadmin, que no es miembro.
+  // contraseña o es su autor; quien lo recibió, según su permiso (§6.1, §6.2).
+  // inArea: se ve dentro del área (con su árbol); fuera, quien lo recibió sin ser miembro.
   // memberOf: las áreas de quien mira; si el sellado es de una de ellas, se abre dentro.
   let {
     id,
@@ -26,18 +26,14 @@
   let doc = $state<SealedDoc | null>(null);
   let missing = $state(false);
   let error = $state('');
-  let adminError = $state(''); // el de abrir con la llave maestra va junto a ese botón
-  let superError = $state(''); // el de aprobar un restablecimiento o desclasificar, junto a esos botones
-  let declassifying = $state(false);
   let busy = $state(false);
   let password = $state('');
-  let repeat = $state('');
   let revision = $state(0); // 0: la vigente
   let history = $state<SealedRevision[] | null>(null);
   let editing = $state(false);
   let draft = $state({ title: '', markdown: '' });
   let deleting = $state(false);
-  // Accesos (§6.1): solo el autor y el superadmin los ven y los cambian.
+  // Accesos (§6.1): solo el autor los ve y los cambia.
   let grants = $state<SealedGrant[]>([]);
   let grantEmail = $state('');
   let grantPermission = $state<'read' | 'edit'>('read');
@@ -56,7 +52,7 @@
     error = '';
     try {
       doc = await api<SealedDoc>('GET', `/sealed/${id}${revision ? `?revision=${revision}` : ''}`);
-      if (doc.can_grant && !doc.locked) grants = await api<SealedGrant[]>('GET', `/sealed/${id}/grants`);
+      if (doc.is_author && !doc.locked) grants = await api<SealedGrant[]>('GET', `/sealed/${id}/grants`);
       if (!inArea && memberOf.includes(doc.area.slug)) navigate(`/w/${doc.area.slug}/sealed/${id}`, { replace: true });
     } catch (e) {
       if (e instanceof ApiError && e.status === 404) missing = true;
@@ -88,7 +84,7 @@
   // vuelve a la pantalla de abrir, sin perder lo que se estaba escribiendo en el formulario.
   async function run(fn: () => Promise<void>, fail = (m: string) => (error = m)) {
     busy = true;
-    error = adminError = superError = grantError = '';
+    error = grantError = '';
     try {
       await fn();
     } catch (e) {
@@ -103,74 +99,12 @@
 
   function unlock(e: SubmitEvent) {
     e.preventDefault();
-    if (doc?.needs_password && password !== repeat) {
-      error = t('sealed.password_mismatch');
-      return;
-    }
     const vault = !!doc?.grant && !usePassword;
     run(async () => {
       await api('POST', `/sealed/${id}/unlock`, vault ? { vault_key: password } : { password });
-      password = repeat = '';
+      password = '';
       await load();
     });
-  }
-
-  function openAsAdmin() {
-    run(
-      async () => {
-        await api('POST', `/sealed/${id}/unlock`, { as_admin: true });
-        await load();
-      },
-      (m) => (adminError = m),
-    );
-  }
-
-  // Restablecer la contraseña (§6.3): el autor pide, el superadmin aprueba y el autor pone la
-  // nueva. Aprobar y ponerla piden confirmar quién eres (api() abre el diálogo).
-  function requestReset() {
-    run(async () => {
-      await api('POST', `/sealed/${id}/password-reset`);
-      await load();
-    });
-  }
-
-  function approveReset() {
-    run(
-      async () => {
-        await api('POST', `/sealed/${id}/password-reset/approve`);
-        await load();
-      },
-      (m) => (superError = m),
-    );
-  }
-
-  function completeReset(e: SubmitEvent) {
-    e.preventDefault();
-    if (password !== repeat) {
-      error = t('sealed.password_mismatch');
-      return;
-    }
-    run(async () => {
-      await api('POST', `/sealed/${id}/password-reset/complete`, { new_password: password });
-      password = repeat = '';
-      await load();
-    });
-  }
-
-  // Desclasificar (§6.1): queda una página del área. El superadmin que no es del área no la puede
-  // ver, así que vuelve a la lista de sellados.
-  function declassify(e: SubmitEvent) {
-    e.preventDefault();
-    run(
-      async () => {
-        const to = await api<{ area: string; slug: string }>('POST', `/sealed/${id}/declassify`);
-        declassifying = false;
-        doc = null;
-        ondeleted?.();
-        navigate(inArea || memberOf.includes(to.area) ? `/w/${to.area}/p/${to.slug}` : '/admin/sealed');
-      },
-      (m) => (superError = m),
-    );
   }
 
   function showRevision(n: number) {
@@ -266,24 +200,6 @@
   }
 </script>
 
-{#snippet superActions()}
-  <div class="sealed-admin">
-    <h2 class="side-title">{t('sealed.super_title')}</h2>
-    {#if superError && !declassifying}<p class="error" role="alert">{superError}</p>{/if}
-    {#if doc?.has_password}
-      {#if doc.reset === 'approved'}
-        <p class="muted small">{t('sealed.super_reset_approved')}</p>
-      {:else}
-        {#if doc.reset === 'requested'}<p>{t('sealed.super_reset_requested')}</p>{/if}
-        <p class="muted small">{t('sealed.reset_approve_hint')}</p>
-        <button type="button" disabled={busy} onclick={approveReset}>{t('sealed.reset_approve')}</button>
-      {/if}
-    {/if}
-    <p class="muted small">{t('sealed.declassify_hint')}</p>
-    <button type="button" class="danger" disabled={busy} onclick={() => ((superError = ''), (declassifying = true))}>{t('sealed.declassify')}</button>
-  </div>
-{/snippet}
-
 {#if missing}
   <NotFound />
 {:else if doc?.locked}
@@ -291,28 +207,8 @@
     <p class="article-badges"><Icon name="lock" size={14} /> {t('sealed.badge')}{#if !inArea} · {place}{/if}</p>
     <h1 id="sealed-lock-title">{doc.slug}</h1>
     <p class="muted">{t('sealed.author', { name: doc.author })}</p>
-    {#if doc.needs_password}
-      <p>{t('sealed.received')}</p>
-      <form class="stack sealed-form" onsubmit={unlock}>
-        <div class="sealed-passwords">
-          <label class="field">{t('sealed.password_new')} <input type="password" required minlength="12" autocomplete="new-password" bind:value={password} /></label>
-          <label class="field">{t('sealed.password_repeat')} <input type="password" required minlength="12" autocomplete="new-password" bind:value={repeat} /></label>
-        </div>
-        {#if error}<p class="error" role="alert">{error}</p>{/if}
-        <button type="submit" class="primary" disabled={busy}>{t('sealed.set_password')}</button>
-      </form>
-    {:else if doc.grant && !usePassword && !doc.has_vault}
+    {#if doc.grant && !usePassword && !doc.has_vault}
       <p>{t('sealed.needs_vault')} <a href="/me/profile/vault">{t('vault.title')}</a></p>
-    {:else if doc.is_author && doc.reset === 'approved'}
-      <p>{t('sealed.reset_approved')}</p>
-      <form class="stack sealed-form" onsubmit={completeReset}>
-        <div class="sealed-passwords">
-          <label class="field">{t('sealed.password_new')} <input type="password" required minlength="12" autocomplete="new-password" bind:value={password} /></label>
-          <label class="field">{t('sealed.password_repeat')} <input type="password" required minlength="12" autocomplete="new-password" bind:value={repeat} /></label>
-        </div>
-        {#if error}<p class="error" role="alert">{error}</p>{/if}
-        <button type="submit" class="primary" disabled={busy}>{t('sealed.reset_set')}</button>
-      </form>
     {:else}
       <form class="stack sealed-form" onsubmit={unlock}>
         <label class="field">
@@ -323,34 +219,15 @@
         <button type="submit" class="primary" disabled={busy}>{t('sealed.unlock')}</button>
       </form>
     {/if}
-    {#if doc.grant && !doc.needs_password}
+    {#if doc.grant && doc.has_password}
       <p>
         <button type="button" class="link" onclick={() => ((usePassword = !usePassword), (password = ''), (error = ''))}>
           {t(usePassword ? 'sealed.use_vault' : 'sealed.use_password')}
         </button>
       </p>
     {/if}
-    {#if doc.is_author && doc.has_password && doc.reset !== 'approved'}
-      <div class="sealed-admin">
-        {#if doc.reset === 'requested'}
-          <p class="muted small">{t('sealed.reset_requested')}</p>
-        {:else}
-          <h2 class="side-title">{t('sealed.forgot')}</h2>
-          <p class="muted small">{t('sealed.reset_request_hint')}</p>
-          <button type="button" disabled={busy} onclick={requestReset}>{t('sealed.reset_request')}</button>
-        {/if}
-      </div>
-    {/if}
-    {#if doc.can_admin_open && !doc.is_author}
-      <div class="sealed-admin">
-        <h2 class="side-title">{t('sealed.admin_title')}</h2>
-        <p class="muted small">{t('sealed.admin_hint')}</p>
-        {#if adminError}<p class="error" role="alert">{adminError}</p>{/if}
-        <button type="button" disabled={busy} onclick={openAsAdmin}>{t('sealed.admin_open')}</button>
-      </div>
-    {/if}
-    {#if doc.can_declassify}{@render superActions()}{/if}
-    {#if doc.can_delete}
+    {#if doc.is_author}
+      <p class="muted small">{t('sealed.no_recovery')}</p>
       <p><button type="button" class="link danger" onclick={() => ((confirm = ''), (deleting = true))}>{t('sealed.delete')}</button></p>
     {/if}
   </section>
@@ -402,7 +279,7 @@
         </nav>
       {/if}
       <p class="page-meta">
-        <span>{doc.slug}</span>
+        <span>{t('sealed.section')} / {doc.slug}</span>
         <span>{t('sealed.author', { name: doc.author })}</span>
         {#if doc.updated_at}
           <span>
@@ -414,9 +291,9 @@
       <div class="sealed-actions">
         {#if doc.can_edit && !old}<button type="button" class="link" onclick={startEdit}><Icon name="edit" size={14} /> {t('page.edit')}</button>{/if}
         <button type="button" class="link" aria-expanded={!!history} onclick={toggleHistory}><Icon name="history" size={14} /> {t('page.history')}</button>
-        {#if doc.can_delete}<button type="button" class="link danger" onclick={() => ((confirm = ''), (deleting = true))}><Icon name="trash" size={14} /> {t('sealed.delete')}</button>{/if}
+        {#if doc.is_author}<button type="button" class="link danger" onclick={() => ((confirm = ''), (deleting = true))}><Icon name="trash" size={14} /> {t('sealed.delete')}</button>{/if}
       </div>
-      {#if doc.can_grant}
+      {#if doc.is_author}
         <section class="sealed-grants" aria-labelledby="sealed-grants-title">
           <h2 id="sealed-grants-title" class="side-title">{t('sealed.grants')}</h2>
           {#if grants.length}
@@ -445,7 +322,6 @@
           </form>
         </section>
       {/if}
-      {#if doc.can_declassify}{@render superActions()}{/if}
       {#if history}
         <ol class="sealed-history">
           {#each history as h (h.revision)}
@@ -470,13 +346,5 @@
     <label class="field">{t('sealed.delete_type', { word: WORD })} <input required autocomplete="off" bind:value={confirm} /></label>
     {#if error && deleting}<p class="error" role="alert">{error}</p>{/if}
     <button type="submit" class="primary danger" disabled={busy || confirm.trim() !== WORD}>{t('sealed.delete_confirm')}</button>
-  </form>
-</Dialog>
-
-<Dialog title={t('sealed.declassify_title')} bind:open={declassifying}>
-  <form class="stack" onsubmit={declassify}>
-    <p>{t('sealed.declassify_warning', { slug: doc?.slug ?? '', place })}</p>
-    {#if superError && declassifying}<p class="error" role="alert">{superError}</p>{/if}
-    <button type="submit" class="primary danger" disabled={busy}>{t('sealed.declassify_confirm')}</button>
   </form>
 </Dialog>

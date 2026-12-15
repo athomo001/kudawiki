@@ -49,7 +49,6 @@ func (a api) adminRoutes(r chi.Router) {
 	r.Get("/health", a.globalHealth)
 	r.Get("/access-review", a.globalAccessReview)
 	r.Post("/access-review", a.confirmGlobalAccessReview)
-	r.With(noStore).Get("/sealed", a.allSealed)
 	a.siteAdminRoutes(r)
 	a.smtpAdminRoutes(r)
 	a.ldapAdminRoutes(r)

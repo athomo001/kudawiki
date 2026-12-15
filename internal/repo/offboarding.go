@@ -21,7 +21,7 @@ type OffboardingArea struct {
 	WsID, Slug, Name string
 	Role             string // "" si ya no es miembro pero algo suyo quedó ahí
 	Pages            int    // de las que es dueña, también las de la papelera
-	Sealed           int    // sellados de los que es autora (§6)
+	Sealed           int    // sellados de los que es autora: se borran (§8.4)
 	Quizzes          int
 	ReadRequests     int
 	Admins           []AreaAdmin
@@ -200,14 +200,13 @@ func (r *Repo) SetGlobalAdmin(ctx context.Context, userID string, on bool) error
 type Transfer struct {
 	WsID, To     string
 	PageIDs      []string
-	SealedIDs    []string
 	Quizzes      int
 	ReadRequests int
 }
 
 func (t Transfer) Empty() bool { return t.Count() == 0 }
 
-func (t Transfer) Count() int { return len(t.PageIDs) + len(t.SealedIDs) + t.Quizzes + t.ReadRequests }
+func (t Transfer) Count() int { return len(t.PageIDs) + t.Quizzes + t.ReadRequests }
 
 // Notice es el aviso a quien recibe (§8.4): de quién y cuánto. El payload tiene la forma de los
 // de notify ({"actor": …}); el detalle está en la auditoría del área.
@@ -216,25 +215,14 @@ func (t Transfer) Notice(fromName string) NewNotification {
 	return NewNotification{UserID: t.To, Kind: "ownership_received", Category: "review", Payload: string(p), Count: t.Count()}
 }
 
-// transfer pasa a to las páginas de las que from es dueño, sus sellados, sus cuestionarios y sus
-// solicitudes de lectura. Las revisiones conservan al autor: la historia no se reescribe.
+// transfer pasa a to las páginas de las que from es dueño, sus cuestionarios y sus solicitudes de
+// lectura. Los sellados no pasan a nadie (§6.1). Las revisiones conservan al autor: la historia no se reescribe.
 func transfer(ctx context.Context, tx *sql.Tx, wsID, from, to string) (Transfer, error) {
 	t := Transfer{WsID: wsID, To: to}
 	var err error
 	if t.PageIDs, err = returningIDs(ctx, tx,
 		`UPDATE pages SET owner_id = ? WHERE workspace_id = ? AND owner_id = ? RETURNING id`, to, wsID, from); err != nil {
 		return t, err
-	}
-	// Los sellados pasan con su autoría (§8.4). La contraseña la conocía solo quien se va: se borra
-	// su DEK envuelta y quien recibe pone una propia al abrirlo (con la llave maestra, en sealed).
-	if t.SealedIDs, err = returningIDs(ctx, tx,
-		`UPDATE sealed_pages SET author_id = ? WHERE workspace_id = ? AND author_id = ? RETURNING id`, to, wsID, from); err != nil {
-		return t, err
-	}
-	for _, id := range t.SealedIDs { // solo los que pasan: los de quien recibe conservan la suya
-		if _, err := tx.ExecContext(ctx, `DELETE FROM sealed_keys WHERE page_id = ? AND holder_type = 'password'`, id); err != nil {
-			return t, err
-		}
 	}
 	for _, q := range []struct {
 		sql string
@@ -290,6 +278,8 @@ type OffboardingResult struct {
 	PersonalWsID   string // "" si nunca entró a su espacio personal
 	PersonalPages  int
 	PersonalSealed int
+	Sealed         int         // los que tenía en las áreas, borrados (§8.4)
+	SealedMedia    []MediaFile // sus archivos, para borrarlos del disco
 	PersonalMedia  []MediaFile // los archivos se borran del disco después de confirmar
 	Drafts         int64
 	Proposals      int64
@@ -305,13 +295,10 @@ func (r *Repo) CompleteOffboarding(ctx context.Context, userID string, receivers
 	if err != nil {
 		return out, err
 	}
-	secure := false
 	defer func() {
 		tx.Rollback()
 		// Después de soltar la transacción: la conexión de escritura es una sola (§13.4).
-		if secure {
-			r.db.Write.ExecContext(context.WithoutCancel(ctx), `PRAGMA secure_delete = OFF`)
-		}
+		r.db.Write.ExecContext(context.WithoutCancel(ctx), `PRAGMA secure_delete = OFF`)
 	}()
 	for wsID, to := range receivers {
 		t, err := transfer(ctx, tx, wsID, userID, to)
@@ -322,17 +309,34 @@ func (r *Repo) CompleteOffboarding(ctx context.Context, userID string, receivers
 			out.Transfers = append(out.Transfers, t)
 		}
 	}
+	// Sus sellados se borran de forma definitiva (§8.4, §6.1), los de las áreas aquí y los personales
+	// con su espacio: SQLite pisa lo borrado. Sin sus DEK envueltas cualquier resto ya es ilegible.
+	if _, err := tx.ExecContext(ctx, `PRAGMA secure_delete = ON`); err != nil {
+		return out, err
+	}
+	const areaSealed = ` FROM sealed_pages WHERE author_id = ? AND workspace_id IN (SELECT id FROM workspaces WHERE kind = 'area')`
+	rows, err := tx.QueryContext(ctx, `SELECT s.workspace_id, m.id FROM sealed_media m JOIN sealed_pages s ON s.id = m.page_id
+		WHERE m.page_id IN (SELECT id`+areaSealed+`)`, userID)
+	if err != nil {
+		return out, err
+	}
+	if out.SealedMedia, err = collect(rows, func(row scanner) (MediaFile, error) {
+		var f MediaFile
+		return f, row.Scan(&f.WsID, &f.ID)
+	}); err != nil {
+		return out, err
+	}
+	del, err := tx.ExecContext(ctx, `DELETE`+areaSealed, userID)
+	if err != nil {
+		return out, err
+	}
+	n, _ := del.RowsAffected()
+	out.Sealed = int(n)
 	err = tx.QueryRowContext(ctx, `SELECT id FROM workspaces WHERE kind = 'personal' AND owner_user_id = ?`, userID).Scan(&out.PersonalWsID)
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return out, err
 	}
 	if out.PersonalWsID != "" {
-		// Sus sellados personales se van con el espacio, de forma definitiva (§8.4, §6.1): SQLite
-		// pisa lo borrado. Sin sus DEK envueltas cualquier resto ya es ilegible.
-		if _, err := tx.ExecContext(ctx, `PRAGMA secure_delete = ON`); err != nil {
-			return out, err
-		}
-		secure = true
 		if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM sealed_pages WHERE workspace_id = ?`, out.PersonalWsID).Scan(&out.PersonalSealed); err != nil {
 			return out, err
 		}

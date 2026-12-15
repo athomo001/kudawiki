@@ -26,7 +26,7 @@ Kudawiki es una **wiki corporativa ligera y autocontenida** para organizaciones 
 | **Hecha con** | PHP y una base de datos aparte (MySQL, MariaDB, PostgreSQL) | JavaScript sobre Node.js, con Vue, y una base de datos aparte (PostgreSQL recomendado) | **Go + Svelte**, con SQLite adentro: un solo binario en un contenedor, sin internet |
 | **Consumo de recursos** | PHP, servidor web y base de datos, cada uno con lo suyo | El proceso ronda 70 MB, pero pide **1 GB de RAM** como mínimo y 2 núcleos, más PostgreSQL aparte | **~45 MB** en reposo, con picos de ~180 MB al iniciar sesiones (cada inicio usa 64 MiB a propósito, para frenar ataques a las contraseñas); sin base de datos aparte |
 | **Quién ve qué** | Pensada para que todos lean todo; restringir lectura no es su diseño | Un solo espacio con reglas por ruta o etiqueta: una regla olvidada expone contenido | **Áreas aisladas** más niveles N1–N3; lo que no se puede ver responde igual que lo que no existe, verificado por tests |
-| **Contenido muy sensible** | ❌ | ❌ | **Sellados cifrados**: robar la base o los respaldos no los expone |
+| **Documentos que ni el admin ve** | ❌ | ❌ | ✅ **[Sellados](#documentos-sellados)**: cifrados con sus archivos, en su propia sección, con contraseña o con la sesión. Robar la base o los respaldos no los expone |
 | **Aprobar cambios** | Con extensiones | ❌ | ✅ Propuestas con aprobación |
 | **Vigencia y acuse de lectura** | ❌ | ❌ | ✅ Dueño, revisión periódica, acuse y cuestionarios |
 | **Active Directory** | Con extensiones | Grupos solo al iniciar sesión: una baja en AD no se nota si la persona no vuelve | ✅ Sincronización periódica con bajas automáticas y grupos anidados |
@@ -59,8 +59,23 @@ Kudawiki es una **wiki corporativa ligera y autocontenida** para organizaciones 
 
 ### Documentos sellados
 
-- Cifrados (XChaCha20-Poly1305) con una contraseña propia del documento, distinta de la de la cuenta, junto con sus archivos. Qué más se cifra y qué no: [SECURITY.md](SECURITY.md#qué-se-cifra).
-- Bóveda personal, acceso de emergencia con la llave maestra (auditado y avisado al autor) y marca de agua en lo más sensible.
+Para lo que no debe ver nadie más: claves, contratos, notas delicadas. **Ni los admins ni el superadmin los pueden ver desde la wiki.**
+
+- **Su propia sección.** Están en **Sellados**, en el menú de cada área, ordenados en carpetas y aparte de las páginas. No salen en la búsqueda.
+- **Cifrados con sus archivos** (XChaCha20-Poly1305), también el historial. Los archivos de cada persona van en su propia carpeta.
+- **El autor elige cómo se abren:**
+
+  | | Con contraseña | Con la sesión |
+  | :--- | :--- | :--- |
+  | **Para abrirlo** | La contraseña del documento, distinta de la de la cuenta | Nada más que haber entrado a la wiki |
+  | **Quien controle el servidor** | No tiene con qué abrirlo | Podría, con la llave maestra |
+  | **Si se olvida la contraseña** | **Se pierde para siempre**: nadie la recupera, solo queda borrarlo | No aplica |
+
+- **Se comparten solo si el autor quiere**, persona por persona; cada una los abre con su bóveda personal. Llevan marca de agua.
+
+**Cómo se hace:** en el menú del área, *Sellados → Sellar documento*. O, al escribir una página nueva, el botón *Sellar documento* del editor: la dirección pasa de `área/ruta` a `área / Sellados / ruta`. Las imágenes se adjuntan con el documento ya sellado, para que queden cifradas.
+
+Qué más se cifra y qué no: [SECURITY.md](SECURITY.md#qué-se-cifra).
 
 ### Identidad
 
@@ -93,7 +108,7 @@ docker compose up -d
 Los comandos `docker compose` se corren siempre en la carpeta donde está `compose.yaml` (aquí, la que se acaba de crear; en un clon del repositorio, `deploy/`). Queda en <http://localhost:8080>. Después, sí o sí:
 
 1. **Sacar la llave maestra del servidor** (`docker cp kudawiki:/keys/master.key .`) y guardarla en
-   otro lado. Sin ella no se abren los documentos sellados ni se puede llevar la wiki a otro servidor.
+   otro lado. Sin ella no se abren los documentos sellados sin contraseña ni se puede llevar la wiki a otro servidor.
 2. Entrar, activar el segundo factor en *Mi perfil* y revisar *Administración → Salud*.
 3. Para usarla en red, publicarla con TLS detrás de un proxy.
 

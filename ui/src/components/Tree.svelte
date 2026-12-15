@@ -64,7 +64,8 @@
     current,
     drag,
     toggled: shared,
-  }: { nodes: Node[]; base: string; current?: string; drag?: TreeDrag; toggled?: SvelteMap<string, boolean> } = $props();
+    href = (n) => `${base}/p/${n.slug}`, // los sellados se abren por su id, no por su ruta
+  }: { nodes: Node[]; base: string; current?: string; drag?: TreeDrag; toggled?: SvelteMap<string, boolean>; href?: (n: Node) => string } = $props();
   // Uno solo para todo el árbol: lo crea el de más arriba y lo pasa a los de abajo.
   const toggled = untrack(() => shared) ?? new SvelteMap<string, boolean>();
 
@@ -147,7 +148,7 @@
       {#if n.title}
         <a
           class={['nav-item', dropClass(n)]}
-          href={`${base}/p/${n.slug}`}
+          href={href(n)}
           aria-current={n.slug === current ? 'page' : undefined}
           title={drag ? t('tree.drag_hint') : undefined}
           draggable={drag ? 'true' : undefined}
@@ -174,7 +175,7 @@
           <span class="tree-chevron"><Icon name="chevron" size={14} /></span>
         </button>
       {/if}
-      {#if n.children.length && isOpen(n)}<Self nodes={n.children} {base} {current} {drag} {toggled} />{/if}
+      {#if n.children.length && isOpen(n)}<Self nodes={n.children} {base} {current} {drag} {toggled} {href} />{/if}
     </li>
   {/each}
 </ul>

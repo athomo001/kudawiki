@@ -13,6 +13,7 @@ Categorías: **Agregado** · **Cambiado** · **Decidido** · **Descartado** · *
 Lo que se haga desde aquí en adelante va en esta sección hasta la próxima versión del SPEC.
 
 ### Agregado
+- **Sellar desde el editor** (§6.1, pedido del dueño). Al crear una página, la barra de arriba trae *Sellar documento*: lleva la ruta, el título y el texto ya escritos al formulario de sellar, donde se elige cómo se abre, y borra el borrador autoguardado, que va sin cifrar. Pruebas: `seal.test.ts` y `flows.spec.ts`.
 - **Subir un respaldo**. En *Administración → Respaldos*, *Subir respaldo* recibe el que se sacó a otro lado (`.tar.zst`) o la copia cifrada del destino externo (`.enc`, con la llave de respaldo del servidor), lo comprueba entero contra su manifiesto y lo deja en la lista como *importado*, que la rotación no borra. Pide reautenticarse y queda en la auditoría (`backup.import`). Prueba: `TestBackupImport`.
 - **Restaurar un respaldo desde el panel**. *Restaurar ahora* revisa el respaldo sin tocar nada (íntegro, de una versión que este binario conoce y con la llave maestra de esta instalación), reinicia la wiki y la restaura al arrancar, antes de abrir la base; la pantalla espera y recarga. Lo que había queda en `before-restore-<hora>`; si algo falla, la wiki arranca con lo que tenía. Un respaldo de otra instalación ya no deja la wiki sin arrancar: el diálogo pide su `master.key`, re-cifra el respaldo con la llave de esta wiki (la otra se usa en memoria y no se guarda) y lo restaura; se entra con las contraseñas de esa instalación. `INSTALAR.md` explica cómo sacar el `master.key` del servidor y cómo pasar una wiki a otro servidor. Por consola sigue igual. Prueba: `TestBackupRestoreFromPanel`, y el reinicio real en Docker.
 - **Licencia y avisos de terceros con cada versión**. `make notices` arma `THIRD_PARTY_NOTICES.txt` con el copyright y la licencia de las 50 librerías de Go, la biblioteca estándar, las de la interfaz con sus fuentes y la lista de contraseñas de SecLists. Va con `LICENSE` en `/licenses/` de la imagen y como archivo de cada release; el CI falla si una dependencia no trae su licencia. La imagen declara `org.opencontainers.image.licenses=AGPL-3.0-only`. *Con Kudawiki*, en el pie, enlaza al código fuente.
@@ -120,6 +121,17 @@ Lo que se haga desde aquí en adelante va en esta sección hasta la próxima ver
 - 29 skills y 8 agentes de terceros para el desarrollo (no entran al binario): Go idiomático (samber/cc-skills-golang, MIT), Svelte 5 oficial (sveltejs/mcp, MIT) y auditoría de seguridad, análisis estático y fuzzing (trailofbits/skills, CC-BY-SA-4.0). Cada una indica desde qué fase aplica, y las que chocan con el SPEC llevan un aviso de que mandan las reglas de Kudawiki.
 
 ### Cambiado
+- **El botón + de crear una página se nota más** (pedido del dueño). Va con los colores del menú invertidos y más grande, y muestra *Nueva página* al pasar el mouse o llegar con el teclado. El README explica los documentos sellados y cómo se hacen.
+- **Los sellados son solo de su autor** (§6, ADR-0016, pedido del dueño). Ningún admin los ve ni los abre, tampoco el superadmin.
+  - Están en la sección **Sellados** del menú del área, en carpetas y aparte de las páginas. La ruta es de cada autor: puede repetir la de una página o la de un sellado de otra persona.
+  - El formulario muestra la dirección completa, `área / Sellados / ruta`, y el botón del editor avisa que el documento cambia de lugar.
+  - Al sellar se elige: **pide una contraseña** o **se abre con la sesión del autor**.
+  - Una contraseña olvidada no se recupera: el documento se pierde y solo queda borrarlo. La pantalla lo avisa y hay que confirmarlo antes de sellar.
+  - Los archivos adjuntos van cifrados en una carpeta por persona (`storage/ws_<área>/sealed/<autor>/`).
+  - En una baja se borran los sellados de esa persona; el aviso dice cuántos. Trasladar páginas ya no lleva sellados.
+  - Doctor avisa `sealed.no_key` en vez de `sealed.no_master_key`.
+  - Pruebas: `TestSealed`, `TestSealedSession`, `TestSealedGrants`, `TestSealedOffboarding`, `TestMigrationDropsMasterCopies`, la matriz de contención y `flows.spec.ts`.
+- **Antes de actualizar, si alguien olvidó la contraseña de un sellado**, hay que restablecerla con la versión anterior. La migración 0051 borra la copia con que los admins abrían los sellados con contraseña y no tiene vuelta. Los respaldos anteriores la conservan hasta que expiren.
 - **Mermaid sin el diseño ELK**. elkjs es EPL-2.0, incompatible con la AGPL-3.0: el build lo reemplaza, y un diagrama con `layout: elk` muestra un error. Los demás diagramas no cambian.
 - **Directorio más cómodo de configurar**. El campo *Contraseña* de la cuenta de servicio tiene un ojo que muestra la guardada (queda en la auditoría como `ldap.password_reveal`). Cambiar los servidores o la cuenta ya no obliga a escribirla de nuevo, y guardar la conexión o crear, cambiar y quitar reglas de grupos ya no pide tu contraseña. Sincronizar y vincular cuentas siguen pidiéndola. Pruebas: `TestStoredPassword`, `TestLDAPAdmin`.
 - **Entrar con el AD teniendo una cuenta local**. Antes fallaba con *Ya hay una cuenta de la wiki con tu correo*; ahora la cuenta se migra sola al directorio, y la del superadmin queda con las dos contraseñas. La sincronización ya no cuenta como choque al superadmin que entra por el directorio.
@@ -262,6 +274,7 @@ Lo que se haga desde aquí en adelante va en esta sección hasta la próxima ver
 - TypeScript 6 en `ui/`: `svelte-check` todavía no soporta TypeScript 7.
 
 ### Descartado
+- **Desclasificar, restablecer la contraseña, abrir como admin y la lista de sellados del superadmin** (ADR-0016): necesitaban que la llave maestra abriera cualquier sellado.
 - Node 25 para el build: llegó a fin de vida el 2026-06-01.
 - Preguntas abiertas con corrección manual en los cuestionarios.
 

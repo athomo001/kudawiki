@@ -26,7 +26,7 @@ Incluye, si puedes:
 | Media o baja | En la próxima versión |
 
 Es **crítica** si alguien sin cuenta o de otra área lee o cambia contenido que no le corresponde,
-si se puede descifrar un sellado sin su contraseña o sin la MASTER_KEY, o si se puede tomar una
+si se puede descifrar un sellado sin su contraseña o, en los que se abren con la sesión, sin ser su autor, o si se puede tomar una
 cuenta de administración. Es **alta** si quien ya tiene cuenta supera su nivel dentro de su área,
 si una ruta, una búsqueda o un aviso delata que existe algo que no ve, o si se salta el
 segundo factor.
@@ -48,7 +48,7 @@ Algoritmos estándar, de la librería oficial de Go (`golang.org/x/crypto`); nad
 | Documentos sellados: contenido, historial y archivos | XChaCha20-Poly1305 | Una llave propia por documento, que se guarda solo envuelta (las tres filas siguientes) |
 | La llave del sellado, para quien sabe su contraseña | XChaCha20-Poly1305 | Derivada de la contraseña del documento con Argon2id (64 MiB, 3 pasadas) |
 | La llave del sellado, para la bóveda de cada persona | X25519 (caja anónima de NaCl) | Un par de llaves por persona; la privada va cifrada con su clave de bóveda |
-| La llave del sellado, para el acceso de emergencia | XChaCha20-Poly1305 | `master.key` (queda en la auditoría y se avisa al autor) |
+| La llave del sellado que se abre con la sesión del autor, sin contraseña | XChaCha20-Poly1305 | `master.key`. Quien controle el servidor y esa llave podría abrirlo; uno con contraseña, no |
 | Secretos guardados: 2FA, contraseñas de SMTP y LDAP, correos en cola | XChaCha20-Poly1305 | `master.key` |
 | Copia de respaldo fuera del servidor (S3, `.enc`) | XChaCha20-Poly1305, por bloques de 1 MiB | `backup.key`, distinta de la `master.key` |
 | Contraseñas de las cuentas | No se guardan: solo su hash Argon2id | — |

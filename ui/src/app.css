@@ -498,13 +498,18 @@ th { font-size: 0.875rem; color: var(--kw-text-muted); font-weight: 600; }
 .sidebar hr { margin: 0.625rem 1rem; background: var(--kw-sidebar-current); }
 .sidebar-head { display: flex; align-items: center; justify-content: space-between; padding: 0 0.5rem 0.75rem 1rem; }
 .sidebar-title { font-size: 0.75rem; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--kw-sidebar-muted); }
-.sidebar-icon { display: grid; place-items: center; width: 2rem; height: 2rem; border-radius: 6px; color: var(--kw-on-sidebar); }
+/* Crear una página: colores invertidos para que se note, con la leyenda al pasar el mouse o llegar con Tab. */
+.sidebar-new { position: relative; display: grid; place-items: center; width: 2.25rem; height: 2.25rem; border-radius: 6px; background: var(--kw-on-sidebar); color: var(--kw-sidebar); }
+.sidebar a.sidebar-new:hover { background: var(--kw-on-sidebar); color: var(--kw-sidebar); box-shadow: 0 0 0 3px var(--kw-sidebar-current); }
+.sidebar a.sidebar-new:focus-visible { outline-offset: 2px; }
+.sidebar-tip { position: absolute; z-index: 5; top: calc(100% + 0.5rem); right: 0; padding: 0.375rem 0.625rem; border-radius: 6px; background: var(--kw-topbar-bg); color: var(--kw-topbar-brand); font-size: 0.8125rem; font-weight: 600; white-space: nowrap; visibility: hidden; pointer-events: none; }
+.sidebar-new:hover .sidebar-tip, .sidebar-new:focus-visible .sidebar-tip { visibility: visible; }
 .sidebar :focus-visible { outline-color: var(--kw-sidebar-focus); outline-offset: -2px; }
 .nav-item {
   display: flex; align-items: center; gap: 0.5rem; padding: 0.375rem 1rem; color: var(--kw-on-sidebar); font-size: 0.875rem;
 }
 .sidebar > .nav-item { padding-block: 0.5rem; font-size: 0.90625rem; }
-.sidebar a:hover, .sidebar-icon:hover { background: var(--kw-sidebar-hover); color: var(--kw-on-sidebar); text-decoration: none; }
+.sidebar a:hover { background: var(--kw-sidebar-hover); color: var(--kw-on-sidebar); text-decoration: none; }
 .nav-item[aria-current='page'] { background: var(--kw-sidebar-current); font-weight: 600; }
 .nav-item .icon { color: var(--kw-sidebar-muted); }
 .nav-label { flex: 1; min-width: 0; overflow-wrap: anywhere; }
@@ -1375,12 +1380,21 @@ label.check-hint { align-items: flex-start; gap: 0.625rem; }
 .sealed-attach button { display: inline-flex; align-items: center; gap: 0.375rem; }
 .sealed-passwords { display: grid; gap: 0.75rem; grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr)); }
 .sealed-lock { max-width: 40rem; }
-.sealed-admin { margin-top: 1.5rem; display: grid; gap: 0.5rem; justify-items: start; }
 .sealed-actions { display: grid; gap: 0.25rem; justify-items: start; margin-top: 1rem; }
 .sealed-history { padding-left: 1.25rem; display: grid; gap: 0.25rem; }
 .sealed-history [aria-current] { font-weight: 600; }
 .sealed-list { list-style: none; margin: 0; padding: 0; }
-.sealed-slug { overflow-wrap: anywhere; }
+.sealed-path { display: flex; flex-wrap: wrap; align-items: center; gap: 0.25rem 0.5rem; font-weight: 400; }
+.sealed-path input { flex: 1 1 14rem; width: auto; min-width: 0; }
+.sealed-section .sidebar-title { display: flex; align-items: center; gap: 0.375rem; margin: 0; padding: 0.375rem 1rem; }
+.sealed-mode { border: 0; margin: 0; padding: 0; display: grid; gap: 0.5rem; }
+.sealed-mode legend { padding: 0; margin-bottom: 0.5rem; font-weight: 600; }
+.sealed-mode label, .sealed-lost label { display: flex; align-items: baseline; gap: 0.5rem; }
+.sealed-mode small { display: block; }
+.sealed-lost { display: grid; gap: 0.5rem; padding: 0.875rem 1rem; border: 2px solid var(--kw-state-warning); border-radius: 6px; background: var(--kw-warning-bg); }
+.sealed-lost p { margin: 0; }
+.sealed-lost strong { font-size: 1rem; color: var(--kw-state-warning); }
+.sealed-lost label { font-weight: 600; }
 .sealed-grants { margin-top: 1.25rem; display: grid; gap: 0.5rem; }
 .sealed-grants ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 0.25rem; }
 .sealed-grants li { display: flex; justify-content: space-between; gap: 0.5rem; align-items: baseline; }

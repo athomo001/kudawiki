@@ -80,18 +80,15 @@ func TestSealedFiles(t *testing.T) {
 	}
 
 	// Cerrado en otra sesión, 423; quien no lo ve, el 404 de siempre.
-	f.expect(t, "adminTI", "GET", txt.URL, "", http.StatusLocked)
+	own := f.cookies["editorTI"]
+	f.cookies["editorTI"] = f.do("", "POST", "/api/auth/login", `{"email":"editorTI@empresa.cl","password":"`+password+`"}`).Result().Cookies()[0]
+	f.expect(t, "editorTI", "GET", txt.URL, "", http.StatusLocked)
+	f.cookies["editorTI"] = own
+	f.expect(t, "adminTI", "GET", txt.URL, "", http.StatusNotFound)
 	f.expect(t, "viewerTI", "GET", txt.URL, "", http.StatusNotFound)
 	f.expect(t, "outsider", "GET", txt.URL, "", http.StatusNotFound)
 	if w := f.uploadTo("viewerTI", doc+"/files", "x.txt", []byte("x")); w.Code != http.StatusNotFound {
 		t.Errorf("viewer upload: %d", w.Code)
-	}
-	// El admin que lo abre con la llave maestra lo lee, archivos incluidos, pero no adjunta.
-	f.reauth(t, "adminTI")
-	f.expect(t, "adminTI", "POST", doc+"/unlock", `{"as_admin":true}`, http.StatusNoContent)
-	f.expect(t, "adminTI", "GET", txt.URL, "", http.StatusOK)
-	if w := f.uploadTo("adminTI", doc+"/files", "x.txt", []byte("x")); w.Code != http.StatusConflict {
-		t.Errorf("read-only upload: %d", w.Code)
 	}
 	// El archivo de un sellado no se ve por la ruta de otro, aunque esté abierto.
 	other := f.newSealed(t, "legal/otro", "Otro", "otro")
@@ -107,6 +104,10 @@ func TestSealedFiles(t *testing.T) {
 		t.Fatalf("enc files: %v", encs)
 	}
 	for _, p := range encs {
+		// Una carpeta por persona, aparte de los archivos del área (§13.2).
+		if dir := filepath.Dir(p); filepath.Base(dir) != f.users["editorTI"] || filepath.Base(filepath.Dir(dir)) != "sealed" {
+			t.Errorf("sealed file outside its author's folder: %s", p)
+		}
 		if b, _ := os.ReadFile(p); bytes.Contains(b, []byte("kwadjunto")) {
 			t.Errorf("plaintext in %s", p)
 		}
@@ -126,10 +127,23 @@ func TestSealedFiles(t *testing.T) {
 		t.Errorf("doctor: %s", got)
 	}
 
-	// Un sellado sin su DEK envuelta con la llave maestra: doctor lo marca como error (§13.7).
-	f.db.Write.Exec(`DELETE FROM sealed_keys WHERE holder_type = 'master' AND page_id = ?`, strings.TrimPrefix(other, "/api/sealed/"))
-	if got := f.expect(t, "super", "GET", "/api/admin/health", "", http.StatusOK); !strings.Contains(got, `"sealed.no_master_key"`) || !strings.Contains(got, "legal/otro") {
-		t.Errorf("doctor no master key: %s", got)
+	// Los de antes de la migración 0051 siguen en la carpeta del área: se leen igual.
+	legacy := filepath.Join(filepath.Dir(encs[0]), "..", "..", filepath.Base(encs[0]))
+	if err := os.Rename(encs[0], legacy); err != nil {
+		t.Fatal(err)
+	}
+	f.expect(t, "editorTI", "GET", txt.URL, "", http.StatusOK)
+	f.expect(t, "editorTI", "GET", img.URL, "", http.StatusOK)
+	if got := f.expect(t, "super", "GET", "/api/admin/health", "", http.StatusOK); strings.Contains(got, "stray_file") || strings.Contains(got, "missing_file") {
+		t.Errorf("doctor with an old file: %s", got)
+	}
+
+	// Un sellado sin ninguna llave para su autor: doctor lo marca, con el id y no con la ruta (§6.1).
+	otherID := strings.TrimPrefix(other, "/api/sealed/")
+	f.db.Write.Exec(`DELETE FROM sealed_keys WHERE page_id = ?`, otherID)
+	if got := f.expect(t, "super", "GET", "/api/admin/health", "", http.StatusOK); !strings.Contains(got, `"sealed.no_key"`) ||
+		!strings.Contains(got, otherID) || strings.Contains(got, "legal/otro") {
+		t.Errorf("doctor no key: %s", got)
 	}
 
 	// Borrar el documento se lleva sus archivos del disco.
@@ -146,36 +160,6 @@ func TestSealedFiles(t *testing.T) {
 	os.WriteFile(filepath.Join(filepath.Dir(encs[0]), "01J00000000000000000000000.enc"), []byte("x"), 0o600)
 	if got := f.expect(t, "super", "GET", "/api/admin/health", "", http.StatusOK); !strings.Contains(got, `"sealed.stray_file"`) || strings.Contains(got, "media.stray_file") {
 		t.Errorf("doctor stray enc: %s", got)
-	}
-}
-
-// TestSealedDeclassifyFiles: al desclasificar, los archivos que usa la versión vigente pasan a ser
-// media del área y el Markdown apunta a ella; los demás se borran con el sellado.
-func TestSealedDeclassifyFiles(t *testing.T) {
-	f := newFixture(t)
-	doc := f.newSealed(t, "legal/acta", "Acta", "texto")
-	img := f.attach(t, "editorTI", doc, "plano.png", pngBytes(t))
-	f.attach(t, "editorTI", doc, "viejo.txt", []byte("kwviejo"))
-	f.expect(t, "editorTI", "PUT", doc, `{"title":"Acta","markdown":"Ver ![plano](`+img.URL+`) y otra vez ![plano](`+img.URL+`)","base_revision":1}`, http.StatusOK)
-	f.reauth(t, "super")
-	f.expect(t, "super", "POST", doc+"/declassify", "", http.StatusOK)
-
-	var page struct{ Markdown string }
-	json.Unmarshal([]byte(f.expect(t, "editorTI", "GET", "/api/w/ti/pages/legal/acta", "", http.StatusOK)), &page)
-	if strings.Contains(page.Markdown, "/api/sealed/") || strings.Count(page.Markdown, "/api/w/ti/media/") != 2 {
-		t.Fatalf("markdown: %s", page.Markdown)
-	}
-	url := page.Markdown[strings.Index(page.Markdown, "/api/w/ti/media/"):]
-	url = url[:strings.Index(url, ")")]
-	if w := f.do("editorTI", "GET", url, ""); w.Code != http.StatusOK || !bytes.Equal(w.Body.Bytes(), pngBytes(t)) {
-		t.Errorf("media: %d", w.Code)
-	}
-	// Una sola copia, y de esta página: el navegador de archivos la muestra con ella.
-	if got := f.expect(t, "editorTI", "GET", "/api/w/ti/media", "", http.StatusOK); strings.Count(got, `"id"`) != 1 || !strings.Contains(got, `"slug":"legal/acta"`) {
-		t.Errorf("area media: %s", got)
-	}
-	if encs := f.encFiles(t); len(encs) != 0 {
-		t.Errorf("enc files left: %v", encs)
 	}
 }
 

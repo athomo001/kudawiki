@@ -13,7 +13,6 @@
   type Plan = { slug: string; new_slug: string; level: Level; new_level: Level };
   type Preview = {
     pages: Plan[];
-    sealed: Plan[];
     taken: string[];
     broken_links: { from: string; to: string }[];
     proposals: number;
@@ -133,13 +132,6 @@
           <td>{#if p.level === p.new_level}{t(`level.${p.new_level}`)}{:else}{t(`level.${p.level}`)} → <strong>{t(`level.${p.new_level}`)}</strong>{/if}</td>
         </tr>
       {/each}
-      {#each preview.sealed as s (s.slug)}
-        <tr>
-          <td class="mono">{s.slug}</td>
-          <td class="mono">{s.new_slug}</td>
-          <td>{t('transfer.sealed')}</td>
-        </tr>
-      {/each}
     </tbody>
   </table>
   <dl class="facts">
@@ -159,7 +151,7 @@
   <p class="muted">{t('transfer.no_redirect')}</p>
   <p class="form-actions">
     <button type="button" class="danger-btn" disabled={busy || preview.taken.length > 0} onclick={() => run('/admin/transfer', t('transfer.done'))}
-      >{t('transfer.confirm', { n: String(preview.pages.length + preview.sealed.length) })}</button
+      >{t('transfer.confirm', { n: String(preview.pages.length) })}</button
     >
   </p>
 {/if}

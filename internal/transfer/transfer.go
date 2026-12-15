@@ -29,7 +29,6 @@ type store interface {
 	WorkspaceByID(ctx context.Context, id string) (repo.Workspace, error)
 	WorkspaceAliases(ctx context.Context, wsID string) ([]string, error)
 	Subtree(ctx context.Context, s repo.Scope, root string) ([]repo.Page, error)
-	SealedSubtree(ctx context.Context, s repo.Scope, root string) ([]repo.SealedInTree, error)
 	AncestorRank(ctx context.Context, s repo.Scope, slug string) (int, error)
 	TransferCheck(ctx context.Context, from, to repo.Scope, ids, newSlugs []string) (repo.TransferImpact, error)
 	TransferPages(ctx context.Context, m repo.TransferMove) (repo.TransferResult, error)
@@ -60,7 +59,7 @@ type Request struct {
 	Level                int
 }
 
-// Plan es una página o sellado tal como queda.
+// Plan es una página tal como queda.
 type Plan struct {
 	Slug, NewSlug   string
 	Level, NewLevel int
@@ -70,7 +69,6 @@ type Plan struct {
 type Preview struct {
 	From, Dest repo.Workspace
 	Pages      []Plan
-	Sealed     []Plan // sin nivel: un sellado tiene sus propias llaves
 	Impact     repo.TransferImpact
 	// Lose y Gain son personas (nombres) que pierden o ganan acceso a alguna de las páginas.
 	Lose, Gain []string
@@ -80,10 +78,9 @@ const adminRank = 3
 
 type plan struct {
 	Preview
-	pages  []repo.Page
-	sealed []repo.SealedInTree
-	from   repo.Scope
-	to     repo.Scope
+	pages []repo.Page
+	from  repo.Scope
+	to    repo.Scope
 }
 
 func (s *Service) plan(ctx context.Context, req Request) (plan, error) {
@@ -111,9 +108,6 @@ func (s *Service) plan(ctx context.Context, req Request) (plan, error) {
 	if len(p.pages) == 0 || p.pages[0].Slug != req.Slug {
 		return p, repo.ErrNotFound
 	}
-	if p.sealed, err = s.store.SealedSubtree(ctx, p.from, req.Slug); err != nil {
-		return p, err
-	}
 	anc, err := s.store.AncestorRank(ctx, p.to, req.To)
 	if err != nil {
 		return p, err
@@ -123,7 +117,7 @@ func (s *Service) plan(ctx context.Context, req Request) (plan, error) {
 	// subárbol va ordenado de padres a hijas, así cada hija ve el nivel ya calculado de su padre.
 	levels := map[string]int{}
 	ids := make([]string, len(p.pages))
-	slugs := make([]string, 0, len(p.pages)+len(p.sealed))
+	slugs := make([]string, 0, len(p.pages))
 	for i, pg := range p.pages {
 		lvl := pg.MinRank
 		if req.Level > 0 {
@@ -138,10 +132,7 @@ func (s *Service) plan(ctx context.Context, req Request) (plan, error) {
 		slugs = append(slugs, moved(pg.Slug))
 		p.Pages = append(p.Pages, Plan{Slug: pg.Slug, NewSlug: moved(pg.Slug), Level: pg.MinRank, NewLevel: lvl})
 	}
-	for _, sd := range p.sealed {
-		slugs = append(slugs, moved(sd.Slug))
-		p.Sealed = append(p.Sealed, Plan{Slug: sd.Slug, NewSlug: moved(sd.Slug)})
-	}
+
 	if p.Impact, err = s.store.TransferCheck(ctx, p.from, p.to, ids, slugs); err != nil {
 		return p, err
 	}
@@ -232,9 +223,7 @@ func (s *Service) Transfer(ctx context.Context, actor repo.User, req Request) (P
 		m.Pages = append(m.Pages, repo.TransferredPage{ID: pg.ID, Slug: pg.Slug, NewSlug: p.Pages[i].NewSlug, Revision: pg.Revision,
 			NewLevel: p.Pages[i].NewLevel, Markdown: md, Links: wiki.Links(md), Index: wiki.IndexDoc(pg.Title, pg.Description, md, pg.Lang)})
 	}
-	for i, sd := range p.sealed {
-		m.Sealed = append(m.Sealed, repo.SealedInTree{ID: sd.ID, Slug: p.Sealed[i].NewSlug, AuthorID: sd.AuthorID})
-	}
+
 	res, err := s.store.TransferPages(ctx, m)
 	if errors.Is(err, repo.ErrConflict) {
 		return p.Preview, ErrTaken
@@ -252,8 +241,7 @@ func (s *Service) Transfer(ctx context.Context, actor repo.User, req Request) (P
 
 // record deja el traslado en la auditoría de las dos áreas (page.transfer_out en el origen y
 // page.transfer_in en el destino), unidas por un id que solo cruza el superadmin: el admin del
-// origen no ve a dónde se fue (§4.13). Y avisa a los autores de las propuestas retiradas y de
-// los sellados que se movieron.
+// origen no ve a dónde se fue (§4.13). Y avisa a los autores de las propuestas retiradas.
 func (s *Service) record(ctx context.Context, p plan, res repo.TransferResult, actor repo.User) {
 	id := ulid.Make().String()
 	for i, pg := range p.pages {
@@ -262,12 +250,7 @@ func (s *Service) record(ctx context.Context, p plan, res repo.TransferResult, a
 		s.audit.Record(ctx, audit.Event{Action: audit.PageTransferIn, WsID: p.Dest.ID, TargetType: "page", TargetID: pg.ID,
 			Meta: map[string]any{"transfer": id, "slug": p.Pages[i].NewSlug, "level": p.Pages[i].NewLevel}})
 	}
-	for i, sd := range p.sealed {
-		s.audit.Record(ctx, audit.Event{Action: audit.PageTransferOut, WsID: p.From.ID, TargetType: "sealed", TargetID: sd.ID,
-			Meta: map[string]any{"transfer": id, "slug": sd.Slug}})
-		s.audit.Record(ctx, audit.Event{Action: audit.PageTransferIn, WsID: p.Dest.ID, TargetType: "sealed", TargetID: sd.ID,
-			Meta: map[string]any{"transfer": id, "slug": p.Sealed[i].NewSlug}})
-	}
+
 	for _, e := range res.Ended {
 		s.audit.Record(ctx, audit.Event{Action: audit.ShareEnd, WsID: p.From.ID, TargetType: "share", TargetID: e.ID,
 			Meta: map[string]any{"page": e.PageID, "reason": e.Reason}})
@@ -275,12 +258,7 @@ func (s *Service) record(ctx context.Context, p plan, res repo.TransferResult, a
 	for _, w := range res.Withdrawn {
 		s.notify(ctx, p.From.ID, w.AuthorID, "proposal_transferred", "my_proposals", map[string]string{"title": w.Title})
 	}
-	// El autor de un sellado lo sigue abriendo por /sealed/{id}; se le avisa en el área donde estaba.
-	for _, sd := range p.sealed {
-		if sd.AuthorID != actor.ID {
-			s.notify(ctx, p.From.ID, sd.AuthorID, "sealed_transferred", "account", map[string]string{"title": sd.Slug, "sealed": sd.ID})
-		}
-	}
+
 }
 
 func (s *Service) notify(ctx context.Context, wsID, userID, kind, category string, payload map[string]string) {

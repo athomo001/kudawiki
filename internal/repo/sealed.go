@@ -8,7 +8,7 @@ import (
 )
 
 // Sellados (SPEC §6, ADR-0004, ADR-0011). No se leen con un Scope: quien abre uno puede no ser
-// miembro de su área (el superadmin, y desde F7.2 las personas con acceso), así que la vía es
+// miembro de su área (las personas con acceso, F7.2), así que la vía es
 // aparte y con nombre propio, como la de los artículos compartidos (ADR-0010). La regla de quién
 // lo ve está una sola vez, en sealedVisible.
 
@@ -20,11 +20,9 @@ type SealedDoc struct {
 	UpdatedBy                      string
 	UpdatedAt                      time.Time
 	Revision                       int
-	IsAuthor, IsAreaAdmin          bool
-	HasPassword                    bool      // false tras pasar a otro autor en una baja (§8.4)
-	Grant                          string    // "", read o edit: el acceso dado a esa persona (F7.2)
-	ResetRequested                 bool      // el autor pidió restablecer la contraseña (F7.3)
-	ResetExpires                   time.Time // hasta cuándo vale la aprobación del superadmin; cero si no hay
+	IsAuthor                       bool
+	HasPassword                    bool   // false: lo abre la sesión de su autor (§6.2)
+	Grant                          string // "", read o edit: el acceso dado a esa persona (F7.2)
 }
 
 // SealedKey es una DEK envuelta. Salt solo en la de contraseña.
@@ -48,13 +46,16 @@ type NewSealed struct {
 	Keys               []SealedKey
 }
 
-// SealedRef es un sellado en el árbol del área, para quien lo puede ver: el título va cifrado.
-type SealedRef struct{ ID, Slug string }
+// SealedRef es un sellado en el menú del área, para quien lo puede ver: el título va cifrado.
+type SealedRef struct {
+	ID, Slug, Author string
+	Mine             bool // false: se lo compartieron
+}
 
-// sealedVisible: quien pregunta (primer ?) es el autor y sigue en el área, un admin del área (rol
-// efectivo admin) o tiene un acceso dado, que es por persona y no por área (§8.3.3); el superadmin
-// (segundo ?) los ve todos (§6.1). Los demás, también el autor que salió del área: no existe (§3.3).
-const sealedVisible = ` ((sp.author_id = ?1 AND m.user_id IS NOT NULL) OR ?2 OR m.role = 'admin'
+// sealedVisible: quien pregunta (?1) es el autor y sigue en el área, o tiene un acceso dado, que es
+// por persona y no por área (§8.3.3). Nadie más, tampoco un admin ni el superadmin, sabe que
+// existe (§3.3, §6.1).
+const sealedVisible = ` ((sp.author_id = ?1 AND m.user_id IS NOT NULL)
 	OR EXISTS (SELECT 1 FROM sealed_keys g WHERE g.page_id = sp.id AND g.holder_type = 'user' AND g.holder_user_id = ?1))`
 
 const sealedFrom = ` FROM sealed_pages sp
@@ -64,39 +65,38 @@ const sealedFrom = ` FROM sealed_pages sp
 	LEFT JOIN workspace_members m ON m.workspace_id = sp.workspace_id AND m.user_id = ?1`
 
 // SealedByID es el sellado si quien pregunta lo puede ver; si no, ErrNotFound, igual que si no existiera.
-func (r *Repo) SealedByID(ctx context.Context, userID string, super bool, id string) (SealedDoc, error) {
+func (r *Repo) SealedByID(ctx context.Context, userID, id string) (SealedDoc, error) {
 	var d SealedDoc
 	err := r.db.Read.QueryRowContext(ctx,
 		`SELECT sp.id, w.id, w.slug, w.name, sp.slug, w.kind = 'personal', sp.author_id, a.full_name, ub.full_name, sp.updated_at,
-		   sp.current_revision, sp.author_id = ?1, COALESCE(m.role = 'admin', 0),
+		   sp.current_revision, sp.author_id = ?1,
 		   EXISTS (SELECT 1 FROM sealed_keys k WHERE k.page_id = sp.id AND k.holder_type = 'password'),
-		   COALESCE((SELECT g.permission FROM sealed_keys g WHERE g.page_id = sp.id AND g.holder_type = 'user' AND g.holder_user_id = ?1), ''),
-		   pr.requested_at IS NOT NULL, pr.expires_at`+
-			sealedFrom+` LEFT JOIN sealed_password_resets pr ON pr.page_id = sp.id WHERE sp.id = ?3 AND`+sealedVisible, userID, super, id).
+		   COALESCE((SELECT g.permission FROM sealed_keys g WHERE g.page_id = sp.id AND g.holder_type = 'user' AND g.holder_user_id = ?1), '')`+
+			sealedFrom+` WHERE sp.id = ?2 AND`+sealedVisible, userID, id).
 		Scan(&d.ID, &d.WsID, &d.WsSlug, &d.WsName, &d.Slug, &d.Personal, &d.AuthorID, &d.Author, &d.UpdatedBy, &d.UpdatedAt,
-			&d.Revision, &d.IsAuthor, &d.IsAreaAdmin, &d.HasPassword, &d.Grant, &d.ResetRequested, (*zeroTime)(&d.ResetExpires))
+			&d.Revision, &d.IsAuthor, &d.HasPassword, &d.Grant)
 	if errors.Is(err, sql.ErrNoRows) {
 		return SealedDoc{}, ErrNotFound
 	}
 	return d, err
 }
 
-// SealedInArea son los sellados del área de s que quien pregunta puede ver, para su árbol.
-func (r *Repo) SealedInArea(ctx context.Context, s Scope, userID string, super bool) ([]SealedRef, error) {
+// SealedInArea son los sellados del área de s que quien pregunta puede ver, para su menú.
+func (r *Repo) SealedInArea(ctx context.Context, s Scope, userID string) ([]SealedRef, error) {
 	rows, err := r.db.Read.QueryContext(ctx,
-		`SELECT sp.id, sp.slug`+sealedFrom+` WHERE sp.workspace_id = ?3 AND`+sealedVisible+` ORDER BY sp.slug`,
-		userID, super, s.WsID)
+		`SELECT sp.id, sp.slug, a.full_name, sp.author_id = ?1`+sealedFrom+` WHERE sp.workspace_id = ?2 AND`+sealedVisible+` ORDER BY sp.slug`,
+		userID, s.WsID)
 	if err != nil {
 		return nil, err
 	}
 	return collect(rows, func(row scanner) (SealedRef, error) {
 		var ref SealedRef
-		return ref, row.Scan(&ref.ID, &ref.Slug)
+		return ref, row.Scan(&ref.ID, &ref.Slug, &ref.Author, &ref.Mine)
 	})
 }
 
-// CreateSealed guarda el sellado en el área de s, con su revisión 1 y sus llaves. Una ruta ocupada,
-// por una página viva o por otro sellado, da ErrConflict.
+// CreateSealed guarda el sellado en el área de s, con su revisión 1 y sus llaves. Una ruta que ya
+// usa otro sellado de la misma persona da ErrConflict.
 func (r *Repo) CreateSealed(ctx context.Context, s Scope, d NewSealed) error {
 	tx, err := r.db.Write.BeginTx(ctx, nil)
 	if err != nil {
@@ -115,19 +115,6 @@ func (r *Repo) CreateSealed(ctx context.Context, s Scope, d NewSealed) error {
 		if err := insertSealedKey(ctx, tx, d.ID, d.AuthorID, k); err != nil {
 			return err
 		}
-	}
-	return tx.Commit()
-}
-
-// AddSealedKey agrega una DEK envuelta; si ya hay una de ese tipo (y persona), ErrConflict.
-func (r *Repo) AddSealedKey(ctx context.Context, pageID, grantedBy string, k SealedKey) error {
-	tx, err := r.db.Write.BeginTx(ctx, nil)
-	if err != nil {
-		return err
-	}
-	defer tx.Rollback()
-	if err := insertSealedKey(ctx, tx, pageID, grantedBy, k); err != nil {
-		return conflict(err)
 	}
 	return tx.Commit()
 }
@@ -214,12 +201,6 @@ func (r *Repo) SaveSealed(ctx context.Context, pageID, actorID string, base int,
 // en una transacción, con secure_delete para que SQLite pise lo borrado, y después un checkpoint
 // del WAL para que no quede ahí. Sin las DEK, cualquier resto es ilegible (crypto-shredding).
 func (r *Repo) DeleteSealed(ctx context.Context, pageID string) error {
-	return r.shredSealed(ctx, pageID, func(*sql.Tx) error { return nil })
-}
-
-// shredSealed borra el sellado en una transacción con secure_delete, corre then en esa misma
-// transacción y, confirmada, hace el checkpoint del WAL.
-func (r *Repo) shredSealed(ctx context.Context, pageID string, then func(*sql.Tx) error) error {
 	// La conexión de escritura es una sola: el PRAGMA vale para la transacción que sigue. Se
 	// apaga después del Rollback (los defer corren al revés): con la transacción abierta, otro
 	// ExecContext esperaría la conexión para siempre.
@@ -235,7 +216,6 @@ func (r *Repo) shredSealed(ctx context.Context, pageID string, then func(*sql.Tx
 	for _, q := range []string{
 		`DELETE FROM sealed_keys WHERE page_id = ?`,
 		`DELETE FROM sealed_revisions WHERE page_id = ?`,
-		`DELETE FROM sealed_password_resets WHERE page_id = ?`,
 		`DELETE FROM sealed_media WHERE page_id = ?`, // los .enc los borra quien llama, confirmado esto
 	} {
 		if _, err := tx.ExecContext(ctx, q, pageID); err != nil {
@@ -245,114 +225,11 @@ func (r *Repo) shredSealed(ctx context.Context, pageID string, then func(*sql.Tx
 	if err := affected(tx.ExecContext(ctx, `DELETE FROM sealed_pages WHERE id = ?`, pageID)); err != nil {
 		return err
 	}
-	if err := then(tx); err != nil {
-		return err
-	}
 	if err := tx.Commit(); err != nil {
 		return err
 	}
 	_, err = r.db.Write.ExecContext(ctx, `PRAGMA wal_checkpoint(TRUNCATE)`)
 	return err
-}
-
-// ----- Desclasificar y restablecer la contraseña (§6.1, §6.3, F7.3) -----
-
-// DeclassifySealed convierte el sellado en una página del área de s, en una transacción: lo
-// borra como un borrado definitivo (sin él, la ruta deja de estar reservada) y crea la página en
-// su ruta con al menos el nivel level. Las subpáginas que ya había bajo esa ruta suben a ese
-// nivel, como al subir el de un padre (§3.2), con actorID como autor de ese cambio. Devuelve el
-// id de la página.
-func (r *Repo) DeclassifySealed(ctx context.Context, s Scope, pageID, actorID string, level int, w PageWrite) (string, error) {
-	var id string
-	err := r.shredSealed(ctx, pageID, func(tx *sql.Tx) error {
-		var err error
-		if id, err = createPage(ctx, tx, s, w, level); err != nil {
-			return err
-		}
-		_, _, err = setLevel(ctx, tx, s, actorID, w.Slug, level)
-		return err
-	})
-	return id, err
-}
-
-// RequestSealedReset anota que el autor pidió restablecer la contraseña. Una aprobación vigente
-// se conserva.
-func (r *Repo) RequestSealedReset(ctx context.Context, pageID, userID string, now time.Time) error {
-	_, err := r.db.Write.ExecContext(ctx,
-		`INSERT INTO sealed_password_resets (page_id, requested_by, requested_at) VALUES (?, ?, ?)
-		 ON CONFLICT(page_id) DO UPDATE SET requested_by = excluded.requested_by, requested_at = excluded.requested_at`,
-		pageID, userID, now.UTC())
-	return err
-}
-
-// ApproveSealedReset aprueba el restablecimiento hasta expires, con o sin pedido del autor.
-func (r *Repo) ApproveSealedReset(ctx context.Context, pageID, by string, now, expires time.Time) error {
-	_, err := r.db.Write.ExecContext(ctx,
-		`INSERT INTO sealed_password_resets (page_id, approved_by, approved_at, expires_at) VALUES (?, ?, ?, ?)
-		 ON CONFLICT(page_id) DO UPDATE SET approved_by = excluded.approved_by, approved_at = excluded.approved_at,
-		   expires_at = excluded.expires_at`,
-		pageID, by, now.UTC(), expires.UTC())
-	return err
-}
-
-// ResetSealedPassword reemplaza la DEK envuelta con la contraseña y gasta la aprobación, en una
-// transacción. Sin una aprobación vigente, ErrNotFound y nada cambia.
-func (r *Repo) ResetSealedPassword(ctx context.Context, pageID, actorID string, k SealedKey, now time.Time) error {
-	tx, err := r.db.Write.BeginTx(ctx, nil)
-	if err != nil {
-		return err
-	}
-	defer tx.Rollback()
-	if err := affected(tx.ExecContext(ctx, `DELETE FROM sealed_password_resets WHERE page_id = ? AND expires_at > ?`, pageID, now.UTC())); err != nil {
-		return err
-	}
-	if _, err := tx.ExecContext(ctx, `DELETE FROM sealed_keys WHERE page_id = ? AND holder_type = 'password'`, pageID); err != nil {
-		return err
-	}
-	if err := insertSealedKey(ctx, tx, pageID, actorID, k); err != nil {
-		return err
-	}
-	return tx.Commit()
-}
-
-// AdminSealed es un sellado en la lista del superadmin, que no recorre las áreas (§6.1).
-type AdminSealed struct {
-	ID, Slug, WsSlug, WsName string
-	Personal                 bool
-	Author                   string
-	UpdatedAt                time.Time
-	ResetRequested           bool
-	ResetExpires             time.Time
-}
-
-// AllSealed son todos los sellados, primero los que tienen un pedido de restablecimiento. Solo
-// para el superadmin, que ya los ve todos (§6.1): sale solo lo que se guarda en claro.
-func (r *Repo) AllSealed(ctx context.Context) ([]AdminSealed, error) {
-	rows, err := r.db.Read.QueryContext(ctx,
-		`SELECT sp.id, sp.slug, w.slug, w.name, w.kind = 'personal', a.full_name, sp.updated_at,
-		   pr.requested_at IS NOT NULL, pr.expires_at
-		 FROM sealed_pages sp JOIN workspaces w ON w.id = sp.workspace_id JOIN users a ON a.id = sp.author_id
-		 LEFT JOIN sealed_password_resets pr ON pr.page_id = sp.id
-		 ORDER BY pr.requested_at IS NULL, w.name, sp.slug`)
-	if err != nil {
-		return nil, err
-	}
-	return collect(rows, func(row scanner) (AdminSealed, error) {
-		var s AdminSealed
-		return s, row.Scan(&s.ID, &s.Slug, &s.WsSlug, &s.WsName, &s.Personal, &s.Author, &s.UpdatedAt, &s.ResetRequested, (*zeroTime)(&s.ResetExpires))
-	})
-}
-
-// zeroTime lee un DATETIME que puede ser NULL como el tiempo cero.
-type zeroTime time.Time
-
-func (t *zeroTime) Scan(v any) error {
-	var n sql.NullTime
-	if err := n.Scan(v); err != nil {
-		return err
-	}
-	*t = zeroTime(n.Time)
-	return nil
 }
 
 // ----- Bóveda y accesos (§6.3, F7.2) -----
@@ -456,7 +333,7 @@ type MySealed struct {
 }
 
 // MySealedDocs son los sellados que la persona escribió (en áreas donde sigue) y los que le
-// compartieron. Los que ve solo por ser admin o superadmin no: esos están en el árbol del área.
+// compartieron.
 func (r *Repo) MySealedDocs(ctx context.Context, userID string) ([]MySealed, error) {
 	rows, err := r.db.Read.QueryContext(ctx,
 		`SELECT sp.id, sp.slug, w.slug, w.name, w.kind = 'personal', a.full_name,
@@ -475,7 +352,7 @@ func (r *Repo) MySealedDocs(ctx context.Context, userID string) ([]MySealed, err
 	})
 }
 
-// SealedMedia es un archivo de un sellado (F7.6): en disco, storage/ws_<WsID>/<ID>.enc, cifrado
+// SealedMedia es un archivo de un sellado (F7.6): en disco, ws_<WsID>/sealed/<autor>/<ID>.enc, cifrado
 // con la DEK; su nombre y su tipo van en Meta, también cifrados.
 type SealedMedia struct {
 	ID, PageID, WsID string
@@ -503,7 +380,7 @@ func (r *Repo) SealedMediaOf(ctx context.Context, pageID, id string) (SealedMedi
 	return m, err
 }
 
-// SealedMediaList son los archivos de un sellado, para desclasificarlo o borrarlos del disco.
+// SealedMediaList son los archivos de un sellado, para borrarlos del disco.
 func (r *Repo) SealedMediaList(ctx context.Context, pageID string) ([]SealedMedia, error) {
 	rows, err := r.db.Read.QueryContext(ctx,
 		`SELECT m.id, m.page_id, s.workspace_id, m.meta_enc, m.file_size_bytes, m.created_at FROM sealed_media m
@@ -531,17 +408,17 @@ func scanSealedMedia(row scanner) (SealedMedia, error) {
 	return m, row.Scan(&m.ID, &m.PageID, &m.WsID, &m.Meta, &m.Size, &m.CreatedAt)
 }
 
-// SealedWithoutMasterKey son las rutas de los sellados del área sin su DEK envuelta con la
-// MASTER_KEY: ningún admin los podría abrir (§6.2) y la rotación no los alcanzaría (§6.5).
-func (r *Repo) SealedWithoutMasterKey(ctx context.Context, wsID string) ([]string, error) {
+// SealedWithoutKey son los sellados del área sin una llave para su autor, ni contraseña ni
+// MASTER_KEY: no los puede abrir. Va el id y no la ruta, que solo ve el autor (§6.1).
+func (r *Repo) SealedWithoutKey(ctx context.Context, wsID string) ([]string, error) {
 	rows, err := r.db.Read.QueryContext(ctx,
-		`SELECT slug FROM sealed_pages s WHERE workspace_id = ? AND NOT EXISTS
-		   (SELECT 1 FROM sealed_keys k WHERE k.page_id = s.id AND k.holder_type = 'master') ORDER BY slug`, wsID)
+		`SELECT id FROM sealed_pages s WHERE workspace_id = ? AND NOT EXISTS
+		   (SELECT 1 FROM sealed_keys k WHERE k.page_id = s.id AND k.holder_type IN ('master', 'password')) ORDER BY id`, wsID)
 	if err != nil {
 		return nil, err
 	}
 	return collect(rows, func(row scanner) (string, error) {
-		var slug string
-		return slug, row.Scan(&slug)
+		var id string
+		return id, row.Scan(&id)
 	})
 }

@@ -33,7 +33,6 @@
   import SiteFooter from './components/SiteFooter.svelte';
   import Area from './pages/Area.svelte';
   import Sealed from './pages/Sealed.svelte';
-  import SealedList from './pages/SealedList.svelte';
   import Invite from './pages/Invite.svelte';
   import Forgot from './pages/Forgot.svelte';
   import Reset from './pages/Reset.svelte';
@@ -240,8 +239,6 @@
               {#await loadTemplates() then { default: Templates }}<Templates endpoint="/admin/templates" context={site} global />{/await}
             {:else if route.path === '/admin/health'}
               <Health endpoint="/admin/health" context={supervision} global />
-            {:else if route.path === '/admin/sealed'}
-              <SealedList context={supervision} />
             {:else if route.path === '/admin/audit'}
               <Audit endpoint="/admin/audit" context={supervision} global />
             {:else}

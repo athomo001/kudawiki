@@ -185,6 +185,8 @@ Orden del 2026-10-31: 1. TOTP (F6.1a) → 2. reauth (F6.1b) → 3. mis sesiones,
 - [x] Marca de agua en N3 y sellados. *(F7.5: también en N2 si el área la enciende)*
 - [x] Archivos de los sellados, cifrados con su DEK (sus revisiones y archivos también se cifran). *(F7.6: `sealed_media`, `<id>.enc`, adjuntar en el editor, desclasificar los pasa al área, doctor)*
 
+- [x] Sellados solo del autor, con contraseña o con la sesión. *(ADR-0016, 2026-12-15: reemplaza el acceso de admins, desclasificar y restablecer la contraseña)*
+
 **Criterio de salida:** con solo `wiki.db` + backups (sin MASTER_KEY) no se recupera texto de ningún sellado (test de grep sobre los archivos). ✅ **Cumplido el 2026-11-02**: `TestSealedNothingInClear` busca el título, el contenido de cada revisión, los archivos y sus nombres de un sellado vivo y de uno borrado en `wiki.db`, su WAL, `storage/` y un respaldo descomprimido, y no aparecen; el texto de una página y un archivo normales sí, como control.
 
 ---
