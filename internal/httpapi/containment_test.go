@@ -497,7 +497,7 @@ func TestEveryRouteIsInTheMatrix(t *testing.T) {
 		"GET /metrics",
 		"POST /api/auth/login", "POST /api/auth/invite/accept", "POST /api/auth/logout", "GET /api/auth/me", "PATCH /api/me",
 		// Condiciones de uso (§8.8): solo de quien pide, sin área ni contenido; TestTerms.
-		"POST /api/me/terms",
+		"POST /api/me/terms", "GET /api/sponsor",
 		"POST /api/me/password", "GET /api/me/avatar", "PUT /api/me/avatar", "DELETE /api/me/avatar",
 		// Mínimo de las contraseñas (QA-06), del superadmin: TestPasswordPolicy.
 		"GET /api/admin/password-policy", "PUT /api/admin/password-policy",

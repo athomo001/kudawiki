@@ -42,6 +42,7 @@ import (
 	"github.com/athomo001/kudawiki/internal/repo"
 	"github.com/athomo001/kudawiki/internal/sealed"
 	"github.com/athomo001/kudawiki/internal/shares"
+	"github.com/athomo001/kudawiki/internal/sponsor"
 	"github.com/athomo001/kudawiki/internal/transfer"
 	"github.com/athomo001/kudawiki/internal/wiki"
 	"github.com/athomo001/kudawiki/internal/workspace"
@@ -80,6 +81,8 @@ type Deps struct {
 	AreaIO *areaio.Service
 	// Backups es Administración → Respaldos (§13.3, F8-B).
 	Backups *backups.Service
+	// Sponsor es el botón de patrocinio de la barra superior.
+	Sponsor *sponsor.Service
 	// Metrics es /metrics (§13.5); nil si metrics.allow_cidrs está vacío.
 	Metrics *metrics.Collector
 	// RenderCache guarda el HTML de las páginas (§13.4, B11); nil, sin caché.
@@ -152,6 +155,7 @@ func New(d Deps) http.Handler {
 		r.Post("/auth/invite/accept", a.acceptInvite)
 		r.Post("/auth/password-reset", a.requestPasswordReset)
 		r.Post("/auth/password-reset/complete", a.completePasswordReset)
+		r.Get("/sponsor", a.sponsorStatus) // también en el login: mira la sesión por su cuenta
 		r.Group(func(r chi.Router) {
 			r.Use(a.requireSession)
 			r.Post("/auth/logout", a.logout)

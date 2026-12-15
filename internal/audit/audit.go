@@ -135,6 +135,8 @@ var (
 	LDAPTest         = Action{"ldap.test"}
 	// El superadmin vio la contraseña de la cuenta de servicio (§3.1).
 	LDAPPasswordReveal = Action{"ldap.password_reveal"}
+	// Se desbloqueó el botón de patrocinio con un token del autor (desde la consola).
+	SponsorUnlock = Action{"sponsor.unlock"}
 	// Reglas grupo → (área, rol) del directorio (§8.3.6).
 	LDAPMappingCreate = Action{"ldap.mapping_create"}
 	LDAPMappingUpdate = Action{"ldap.mapping_update"}
@@ -226,7 +228,7 @@ var All = []Action{
 	QuizCreate, QuizUpdate, QuizPublish, QuizArchive, QuizDelete, QuizAttemptStart, QuizAttemptSubmit, QuizAttemptTimeout,
 	QuizExtraAttemptsGrant, QuizResultsExport,
 	CLIUnlock, CLISetPassword, CLICreateSuperadmin, CLIRevokeSessions,
-	SiteBrandingUpdate, SiteAssetUpload, SiteAssetDelete, SiteSMTPUpdate, SitePasswordPolicyUpdate, SMTPTestSend, LDAPConfigUpdate, LDAPTest, LDAPPasswordReveal,
+	SiteBrandingUpdate, SiteAssetUpload, SiteAssetDelete, SiteSMTPUpdate, SitePasswordPolicyUpdate, SMTPTestSend, LDAPConfigUpdate, LDAPTest, LDAPPasswordReveal, SponsorUnlock,
 	LDAPMappingCreate, LDAPMappingUpdate, LDAPMappingDelete,
 	LDAPAccountLink, LDAPMembershipDetach, LDAPSyncStart, LDAPSyncDone, LDAPSyncAborted, UserDeactivatedByLDAP,
 	AuthPasswordResetRequest, AuthPasswordResetComplete,

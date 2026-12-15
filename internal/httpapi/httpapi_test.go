@@ -49,6 +49,7 @@ import (
 	"github.com/athomo001/kudawiki/internal/repo"
 	"github.com/athomo001/kudawiki/internal/sealed"
 	"github.com/athomo001/kudawiki/internal/shares"
+	"github.com/athomo001/kudawiki/internal/sponsor"
 	"github.com/athomo001/kudawiki/internal/transfer"
 	"github.com/athomo001/kudawiki/internal/wiki"
 	"github.com/athomo001/kudawiki/internal/workspace"
@@ -132,7 +133,7 @@ func newFixture(t *testing.T, limit ...middleware.Limit) fixture {
 	backupDir := t.TempDir()
 	saves := backups.NewService(store, rec, testKey, backups.Options{DB: db.Read, StorageDir: storage, Dir: backupDir,
 		KeyFile: filepath.Join(backupDir, "backup.key"), Now: time.Now, Log: slog.New(slog.DiscardHandler)})
-	h := New(Deps{Metrics: collector, Backups: saves, RenderCache: wiki.NewRenderCache(1 << 20), Auth: svc, Workspaces: areas, Wiki: pages, Proposals: props, Notify: notes, Drafts: store, Presence: presence.NewHub(), RemindAfter: 3 * 24 * time.Hour, Audit: rec,
+	h := New(Deps{Metrics: collector, Backups: saves, Sponsor: sponsor.NewService(store, rec, time.Now), RenderCache: wiki.NewRenderCache(1 << 20), Auth: svc, Workspaces: areas, Wiki: pages, Proposals: props, Notify: notes, Drafts: store, Presence: presence.NewHub(), RemindAfter: 3 * 24 * time.Hour, Audit: rec,
 		Shares:       shares.NewService(store, rec, slog.New(slog.DiscardHandler)),
 		AccessReview: accessreview.NewService(store, rec, mailer, 90*24*time.Hour, base.String(), time.Now),
 		Lifecycle:    workspace.NewLifecycle(store, rec, mailer, storage, 30*24*time.Hour, time.Now, slog.New(slog.DiscardHandler)),
@@ -1236,5 +1237,25 @@ func TestMakeAreaAdmin(t *testing.T) {
 	}
 	if a := areaOf(); a.Role != "admin" {
 		t.Errorf("role = %q", a.Role)
+	}
+}
+
+// El botón de patrocinio: lo ve toda persona con sesión, y solo el superadmin ve la identidad de
+// la instalación y el comando para desbloquearla.
+func TestSponsorStatus(t *testing.T) {
+	f := newFixture(t)
+	type status struct {
+		Visible    bool   `json:"visible"`
+		Level      int    `json:"level"`
+		URL        string `json:"url"`
+		InstanceID string `json:"instance_id"`
+	}
+	for who, wantID := range map[string]bool{"": false, "viewerTI": false, "outsider": false, "super": true} {
+		var st status
+		w := f.do(who, "GET", "/api/sponsor", "")
+		if err := json.Unmarshal(w.Body.Bytes(), &st); err != nil || w.Code != http.StatusOK || !st.Visible || st.URL == "" ||
+			(st.InstanceID != "") != wantID {
+			t.Errorf("%s: %d %s", who, w.Code, w.Body)
+		}
 	}
 }

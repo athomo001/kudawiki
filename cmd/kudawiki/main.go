@@ -49,6 +49,7 @@ import (
 	"github.com/athomo001/kudawiki/internal/repo"
 	"github.com/athomo001/kudawiki/internal/sealed"
 	"github.com/athomo001/kudawiki/internal/shares"
+	"github.com/athomo001/kudawiki/internal/sponsor"
 	"github.com/athomo001/kudawiki/internal/transfer"
 	"github.com/athomo001/kudawiki/internal/wiki"
 	"github.com/athomo001/kudawiki/internal/workspace"
@@ -170,6 +171,8 @@ func main() {
 			err = runImport(ctx, cfg, positional, *dryRun)
 		case "privacy":
 			err = runPrivacy(ctx, cfg, positional, *out)
+		case "sponsor":
+			err = runSponsor(ctx, cfg, positional)
 		default:
 			fmt.Fprintln(os.Stderr, usage)
 			os.Exit(2)
@@ -449,6 +452,7 @@ func runServe(ctx context.Context, cfg config.Config, insecureHTTP bool) error {
 			Clock:       &health.Clock{Server: cfg.Time.NTPServer, Now: time.Now},
 			AreaIO:      areaio.NewService(store, pages, files, rec, time.Now),
 			Backups:     backupsSvc,
+			Sponsor:     sponsor.NewService(store, rec, time.Now),
 			Sealed:      sealed.NewService(store, files, rec, masterKey, logger, time.Now),
 			Personal:    personal.NewService(store, pages, props, files, rec), Reading: reading.NewService(store, quizzes, rec, time.Now), Quizzes: quizzes, Offboarding: leaving,
 			RemindAfter: cfg.RemindAfter(), TrustProxy: cfg.TrustProxy, Audit: rec, Media: files, Branding: brand, Mail: mailer, LDAP: directory, Read: store, DB: db, UI: kudawiki.UI(), BaseURL: base, TrashRetention: cfg.TrashRetention(), StorageDir: cfg.StorageDir(), Log: logger}),

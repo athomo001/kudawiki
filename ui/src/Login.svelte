@@ -2,6 +2,7 @@
   import { api, codeOf, ApiError } from './lib/api';
   import { t, errorText } from './lib/i18n/index.svelte';
   import Brand from './components/Brand.svelte';
+  import SponsorCard from './components/SponsorCard.svelte';
   import { site } from './lib/site.svelte';
   import { passkeysSupported, signWithPasskey } from './lib/passkey';
 
@@ -164,4 +165,5 @@
   {/if}
   <!-- Aviso de uso de la empresa (§15.1.1): texto plano, nunca HTML. -->
   {#if site.login_message}<p class="login-message">{site.login_message}</p>{/if}
+  <SponsorCard />
 </main>

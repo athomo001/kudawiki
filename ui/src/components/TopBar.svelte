@@ -8,6 +8,7 @@
   import SearchBox from './SearchBox.svelte';
   import ReadingPrefsForm from './ReadingPrefsForm.svelte';
   import NotificationBell from './NotificationBell.svelte';
+  import SponsorButton from './SponsorButton.svelte';
   import { scheme, nextScheme, cycleScheme } from '../lib/scheme.svelte';
 
   const schemeIcon = { light: 'sun', dark: 'moon', rose: 'flower' } as const;
@@ -62,6 +63,7 @@
   </div>
 
   <div class="topbar-tools">
+    <SponsorButton />
     <div class="lang-switch" role="group" aria-label={t('lang.ui')}>
       {#each ['es', 'en'] as const as l (l)}
         <button type="button" lang={l} aria-pressed={locale() === l} onclick={() => onprefs({ locale: l })}>{l.toUpperCase()}</button>
