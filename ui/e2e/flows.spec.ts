@@ -59,33 +59,61 @@ test.describe('editora', () => {
     await page.locator('.editor-source .cm-content').fill('Texto reservado.');
     expect((await draft).ok()).toBe(true);
     await page.getByRole('button', { name: 'Sellar documento' }).click();
-    await expect(page).toHaveURL(/\/w\/ti\/sealed\/new$/);
-    await expect(page.getByLabel('Ruta')).toHaveValue('e2e/sellado');
-    await expect(page.locator('.sealed-path')).toContainText('ti / Sellados /');
-    await expect(page.getByLabel('Título')).toHaveValue('Contrato');
-    await expect(page.getByLabel('Contenido (Markdown)')).toHaveValue('Texto reservado.');
-    expect((await page.request.get('/api/w/ti/drafts/e2e/sellado')).status()).toBe(404);
-    await page.getByLabel('Contraseña del documento').fill('una-clave-larga-e2e');
-    await page.getByLabel('Repite la contraseña').fill('una-clave-larga-e2e');
+    const dialog = page.getByRole('dialog', { name: 'Sellar documento' });
+    await expect(dialog.getByLabel('Ruta')).toHaveValue('e2e/sellado');
+    await expect(dialog.locator('.sealed-path')).toContainText('ti / Sellados /');
+    await dialog.getByLabel('Contraseña del documento').fill('una-clave-larga-e2e');
+    await dialog.getByLabel('Repite la contraseña').fill('una-clave-larga-e2e');
     // Sin aceptar que la contraseña no se recupera, no se sella.
-    await page.getByRole('button', { name: 'Sellar', exact: true }).click();
-    await expect(page).toHaveURL(/\/sealed\/new$/);
-    await page.getByLabel('Entiendo que sin la contraseña').check();
-    await page.getByRole('button', { name: 'Sellar', exact: true }).click();
+    await dialog.getByRole('button', { name: 'Sellar', exact: true }).click();
+    await expect(page).toHaveURL(/\/w\/ti\/new$/);
+    await dialog.getByLabel('Entiendo que sin la contraseña').check();
+    await dialog.getByRole('button', { name: 'Sellar', exact: true }).click();
     await expect(page).toHaveURL(/\/w\/ti\/sealed\/(?!new)/);
+    expect((await page.request.get('/api/w/ti/drafts/e2e/sellado')).status()).toBe(404);
     await expect(page.getByText('Texto reservado.')).toBeVisible();
   });
 
   test('los sellados tienen su sección con carpetas, y el de la sesión abre sin contraseña', async ({ page, browser }) => {
     const csp = watchCSP(page);
     await page.goto('/w/ti/sealed/new');
-    await page.getByLabel('Ruta').fill('privado/claves/router');
+    const uploads: string[] = [];
+    page.on('request', (r) => /\/(media|files|pending\/.*)$/.test(r.url()) && uploads.push(new URL(r.url()).pathname));
     await page.getByLabel('Título').fill('Router');
-    await page.getByLabel('Contenido (Markdown)').fill('Nota privada.');
-    await page.getByLabel('Con mi sesión abierta').check();
-    await expect(page.getByText('pierdes el documento para siempre')).toBeHidden();
+    const source = page.locator('.editor-source .cm-content');
+    await source.fill('Nota privada.\n\n');
+    await source.press('Control+End');
+    // La imagen se ve antes de sellar, en los dos modos, sin salir del navegador.
+    const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64');
+    await page.locator('input[type=file]').setInputFiles({ name: 'plano.png', mimeType: 'image/png', buffer: png });
+    await expect(page.locator('.editor-preview img')).toHaveAttribute('src', /^data:image\/png/);
+    await page.locator('.mode-switch').getByRole('button', { name: 'Visual' }).click();
+    await expect(page.locator('.editor-visual .ProseMirror img[alt="plano"]')).toHaveAttribute('src', /^data:image\/png/);
+    await page.locator('.mode-switch').getByRole('button', { name: 'Markdown' }).click();
+    await expect(source).toContainText('/api/sealed/pending/');
+    expect(uploads).toEqual([]);
+
     await page.getByRole('button', { name: 'Sellar', exact: true }).click();
-    await expect(page.getByText('Nota privada.')).toBeVisible();
+    const dialog = page.getByRole('dialog', { name: 'Sellar documento' });
+    await expect(dialog.getByLabel('Ruta')).toHaveValue('router');
+    await dialog.getByLabel('Ruta').fill('privado/claves/router');
+    await dialog.getByLabel('Con mi sesión abierta').check();
+    await expect(dialog.getByText('pierdes el documento para siempre')).toBeHidden();
+    await dialog.getByRole('button', { name: 'Sellar', exact: true }).click();
+    await expect(page.locator('.article')).toContainText('Nota privada.');
+    const image = page.locator('.article img');
+    await expect(image).toHaveAttribute('src', /^\/api\/sealed\/[0-9A-Z]{26}\/files\//);
+    await expect.poll(() => image.evaluate((i: HTMLImageElement) => i.naturalWidth)).toBeGreaterThan(0);
+    expect(uploads.filter((u) => u.startsWith('/api/w/'))).toEqual([]);
+
+    // Editarlo abre el mismo editor, con la vista previa.
+    await page.getByRole('link', { name: 'Editar' }).click();
+    await expect(page).toHaveURL(/\/sealed\/[0-9A-Z]{26}\/edit$/);
+    await source.press('Control+Home');
+    await page.keyboard.type('Cambio. ');
+    await expect(page.locator('.editor-preview')).toContainText('Cambio. Nota privada.');
+    await page.getByRole('button', { name: 'Guardar', exact: true }).click();
+    await expect(page.locator('.article')).toContainText('Cambio. Nota privada.');
 
     // Desde el inicio: las carpetas cerradas, se abren y llevan al documento.
     await page.goto('/w/ti');
@@ -104,6 +132,23 @@ test.describe('editora', () => {
     await expect(other.getByRole('heading', { level: 1 })).toBeVisible();
     await expect(other.getByText('Nota privada.')).toHaveCount(0);
     await other.context().close();
+  });
+
+  test('si el servidor rechaza un archivo no se sella nada a medias, y el texto sigue en el editor', async ({ page }) => {
+    await page.goto('/w/ti/sealed/new');
+    await page.getByLabel('Título').fill('Rechazado');
+    const source = page.locator('.editor-source .cm-content');
+    await source.fill('Texto que no se pierde.\n\n');
+    await source.press('Control+End');
+    await page.locator('input[type=file]').setInputFiles({ name: 'malo.html', mimeType: 'text/html', buffer: Buffer.from('<html></html>') });
+    await expect(source).toContainText('malo.html');
+    await page.getByRole('button', { name: 'Sellar', exact: true }).click();
+    const dialog = page.getByRole('dialog', { name: 'Sellar documento' });
+    await dialog.getByLabel('Con mi sesión abierta').check();
+    await dialog.getByRole('button', { name: 'Sellar', exact: true }).click();
+    await expect(dialog.getByRole('alert')).toContainText('malo.html');
+    await expect(source).toContainText('Texto que no se pierde.');
+    expect(await (await page.request.get('/api/w/ti/sealed')).text()).not.toContain('rechazado');
   });
 
   test('el modo visual funciona bajo la CSP y vuelve a Markdown sin perder nada', async ({ page }) => {
@@ -141,6 +186,12 @@ test.describe('editora', () => {
     // El enlace de Índice se reescribió: ya no está roto.
     await page.reload();
     await expect(page.locator('a[href="/w/ti/p/redes/firewall"]').last()).toBeVisible();
+  });
+
+  test('un diagrama Mermaid se dibuja', async ({ page }) => {
+    await seed('editor', 'e2e/diagrama', 'Diagrama', '```mermaid\nflowchart LR\n  A[Equipo] --> B[Intranet]\n```');
+    await page.goto('/w/ti/p/e2e/diagrama');
+    await expect(page.frameLocator('.mermaid-frame').locator('#out svg')).toContainText('Intranet');
   });
 
   test('la búsqueda encuentra lo del área', async ({ page }) => {

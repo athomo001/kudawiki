@@ -35,7 +35,7 @@ const screens: Record<string, string[]> = {
     '/admin/health',
     '/admin/audit',
   ],
-  editor: ['/w/ti', '/w/ti/p/a11y', '/w/ti/files', '/w/ti/review'],
+  editor: ['/w/ti', '/w/ti/p/a11y', '/w/ti/files', '/w/ti/sealed/new', '/w/ti/review'],
 };
 
 test.beforeAll(async () => {

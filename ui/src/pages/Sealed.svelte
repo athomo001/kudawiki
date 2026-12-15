@@ -1,6 +1,6 @@
 <script lang="ts">
   import { untrack } from 'svelte';
-  import { api, ApiError, codeOf, formatDate, mediaMarkdown, timeAgo, type SealedDoc, type SealedGrant, type SealedRevision, type Upload } from '../lib/api';
+  import { api, ApiError, codeOf, formatDate, timeAgo, type EditorMode, type PageRef, type SealedDoc, type SealedGrant, type SealedRevision, type Upload } from '../lib/api';
   import { t, errorText, locale } from '../lib/i18n/index.svelte';
   import { navigate } from '../lib/router.svelte';
   import { enhance } from '../lib/enhance';
@@ -15,13 +15,27 @@
   // borradores ni autoguardado, y el servidor responde con no-store. Edita quien lo abrió con la
   // contraseña o es su autor; quien lo recibió, según su permiso (§6.1, §6.2).
   // inArea: se ve dentro del área (con su árbol); fuera, quien lo recibió sin ser miembro.
+  // edit: con el editor abierto. refs: las páginas del área, para los [[enlaces]].
   // memberOf: las áreas de quien mira; si el sellado es de una de ellas, se abre dentro.
   let {
     id,
     inArea = false,
+    edit = false,
+    refs = [],
+    editorMode = 'markdown',
+    oneditormode,
     memberOf = [],
     ondeleted,
-  }: { id: string; inArea?: boolean; memberOf?: string[]; ondeleted?: () => void } = $props();
+  }: {
+    id: string;
+    inArea?: boolean;
+    edit?: boolean;
+    refs?: PageRef[];
+    editorMode?: EditorMode;
+    oneditormode?: (m: EditorMode) => void;
+    memberOf?: string[];
+    ondeleted?: () => void;
+  } = $props();
 
   let doc = $state<SealedDoc | null>(null);
   let missing = $state(false);
@@ -30,8 +44,9 @@
   let password = $state('');
   let revision = $state(0); // 0: la vigente
   let history = $state<SealedRevision[] | null>(null);
-  let editing = $state(false);
-  let draft = $state({ title: '', markdown: '' });
+  let draft = $state<{ title: string; markdown: string; base: number } | null>(null);
+  // CodeMirror pesa: se descarga solo al editar.
+  const loadEditor = () => import('../components/SealedEditor.svelte');
   let deleting = $state(false);
   // Accesos (§6.1): solo el autor los ve y los cambia.
   let grants = $state<SealedGrant[]>([]);
@@ -46,6 +61,7 @@
   const place = $derived(!doc ? '' : !doc.area.personal ? doc.area.name : doc.is_author ? t('personal.title') : t('sealed.personal_of', { name: doc.author }));
   // La palabra la valida el servidor tal cual, en cualquier idioma (§6.1).
   const WORD = 'BORRAR';
+  const here = $derived(inArea && doc ? `/w/${doc.area.slug}/sealed/${id}` : `/sealed/${id}`);
   const old = $derived(!!doc && !doc.locked && doc.revision !== doc.current_revision);
 
   async function load() {
@@ -53,7 +69,8 @@
     try {
       doc = await api<SealedDoc>('GET', `/sealed/${id}${revision ? `?revision=${revision}` : ''}`);
       if (doc.is_author && !doc.locked) grants = await api<SealedGrant[]>('GET', `/sealed/${id}/grants`);
-      if (!inArea && memberOf.includes(doc.area.slug)) navigate(`/w/${doc.area.slug}/sealed/${id}`, { replace: true });
+      if (!inArea && memberOf.includes(doc.area.slug)) return navigate(`/w/${doc.area.slug}/sealed/${id}${edit ? '/edit' : ''}`, { replace: true });
+      startEdit();
     } catch (e) {
       if (e instanceof ApiError && e.status === 404) missing = true;
       else error = errorText(codeOf(e));
@@ -62,8 +79,9 @@
 
   $effect(() => {
     void id;
-    doc = null;
-    missing = editing = false;
+    void edit;
+    doc = draft = null;
+    missing = false;
     history = null;
     revision = 0;
     untrack(load); // load lee revision: si la siguiera, elegir otra revisión volvería a la vigente
@@ -122,46 +140,38 @@
     });
   }
 
+  // Editar: /edit, a pantalla completa con el mismo editor que las páginas (§6.1). El contenido se
+  // toma una vez: si el documento se cierra mientras se escribe, al volver a abrirlo sigue lo escrito.
   function startEdit() {
-    if (!doc) return;
-    draft = { title: doc.title ?? '', markdown: doc.markdown ?? '' };
-    editing = true;
+    if (!edit || !doc || doc.locked || draft) return;
+    if (!doc.can_edit) navigate(here, { replace: true });
+    else draft = { title: doc.title ?? '', markdown: doc.markdown ?? '', base: doc.current_revision ?? 0 };
   }
 
-  // Adjuntar (F7.6): el archivo se guarda cifrado con la DEK del documento y su enlace se escribe
-  // donde está el cursor. Solo sirve con el documento abierto, como el resto.
-  let content = $state<HTMLTextAreaElement>();
-  let picker = $state<HTMLInputElement>();
-  let attaching = $state(false);
-  async function attach(e: Event) {
-    const input = e.currentTarget as HTMLInputElement;
-    const files = [...(input.files ?? [])];
-    input.value = '';
-    error = '';
-    attaching = true;
-    for (const file of files) {
-      try {
-        const body = new FormData();
-        body.append('file', file);
-        const m = await api<Upload>('POST', `/sealed/${id}/files`, body);
-        const at = content?.selectionStart ?? draft.markdown.length;
-        const text = `${mediaMarkdown(m)}
-`;
-        draft.markdown = draft.markdown.slice(0, at) + text + draft.markdown.slice(content?.selectionEnd ?? at);
-      } catch (err) {
-        error = errorText(codeOf(err));
-      }
+  // Los pedidos del editor también pueden encontrar el documento cerrado: se vuelve a la pantalla de abrir.
+  async function fromEditor<T>(req: Promise<T>): Promise<T> {
+    try {
+      return await req;
+    } catch (e) {
+      if (doc && e instanceof ApiError && e.status === 423) doc.locked = true;
+      throw e;
     }
-    attaching = false;
   }
 
-  function save(e: SubmitEvent) {
-    e.preventDefault();
+  const render = async (markdown: string) => (await fromEditor(api<{ html: string }>('POST', `/sealed/${id}/render`, { markdown }))).html;
+
+  // El archivo se guarda cifrado con la DEK del documento (F7.6).
+  function upload(file: File) {
+    const body = new FormData();
+    body.append('file', file);
+    return fromEditor(api<Upload>('POST', `/sealed/${id}/files`, body));
+  }
+
+  function save() {
     run(async () => {
-      await api('PUT', `/sealed/${id}`, { ...draft, base_revision: doc?.current_revision });
-      editing = false;
-      history = null;
-      await load();
+      if (!draft) return;
+      await api('PUT', `/sealed/${id}`, { title: draft.title, markdown: draft.markdown, base_revision: draft.base });
+      navigate(here);
     });
   }
 
@@ -226,30 +236,32 @@
         </button>
       </p>
     {/if}
+    {#if edit}<p><a href={here}>{t('common.cancel')}</a></p>{/if}
     {#if doc.is_author}
       <p class="muted small">{t('sealed.no_recovery')}</p>
       <p><button type="button" class="link danger" onclick={() => ((confirm = ''), (deleting = true))}>{t('sealed.delete')}</button></p>
     {/if}
   </section>
-{:else if doc && editing}
+{:else if doc && draft}
   <!-- Un sellado lleva marca de agua siempre que su contenido está a la vista (§4.15). -->
   <Watermark />
-  <form class={['stack sealed-form sealed-editor', inArea && 'view']} onsubmit={save}>
-    <p class="article-badges"><Icon name="lock" size={14} /> {t('sealed.badge')} · {doc.slug}</p>
-    <label class="field">{t('page.title')} <input required maxlength="200" bind:value={draft.title} /></label>
-    <label class="field">{t('sealed.content')} <textarea rows="20" bind:this={content} bind:value={draft.markdown}></textarea></label>
-    <div class="sealed-attach">
-      <button type="button" disabled={attaching} onclick={() => picker?.click()}><Icon name="image" size={16} /> {attaching ? t('sealed.attaching') : t('sealed.attach')}</button>
-      <small class="muted">{t('sealed.attach_hint')}</small>
-      <input class="sr-only" type="file" multiple tabindex="-1" aria-hidden="true" bind:this={picker} onchange={attach} />
-    </div>
-    <p class="muted small">{t('sealed.no_drafts')}</p>
-    {#if error}<p class="error" role="alert">{error}</p>{/if}
-    <div class="form-actions">
-      <button type="submit" class="primary" disabled={busy}>{busy ? t('common.saving') : t('common.save')}</button>
-      <button type="button" class="link" onclick={() => (editing = false)}>{t('common.cancel')}</button>
-    </div>
-  </form>
+  {#await loadEditor() then { default: SealedEditor }}
+    <SealedEditor
+      bind:title={draft.title}
+      bind:markdown={draft.markdown}
+      bind:error
+      back={here}
+      place={`${inArea ? doc.area.slug : place} / ${t('sealed.section')} / ${doc.slug}`}
+      action={busy ? t('common.saving') : t('common.save')}
+      {busy}
+      {refs}
+      {render}
+      {upload}
+      onsubmit={save}
+      {editorMode}
+      {oneditormode}
+    />
+  {/await}
 {:else if doc}
   <div class="reader">
     <Watermark />
@@ -289,7 +301,7 @@
         {/if}
       </p>
       <div class="sealed-actions">
-        {#if doc.can_edit && !old}<button type="button" class="link" onclick={startEdit}><Icon name="edit" size={14} /> {t('page.edit')}</button>{/if}
+        {#if doc.can_edit && !old}<a href={`${here}/edit`}><Icon name="edit" size={14} /> {t('page.edit')}</a>{/if}
         <button type="button" class="link" aria-expanded={!!history} onclick={toggleHistory}><Icon name="history" size={14} /> {t('page.history')}</button>
         {#if doc.is_author}<button type="button" class="link danger" onclick={() => ((confirm = ''), (deleting = true))}><Icon name="trash" size={14} /> {t('sealed.delete')}</button>{/if}
       </div>

@@ -28,6 +28,7 @@ func (a api) sealedRoutes(r chi.Router) {
 	r.Get("/{id}", a.sealedDoc)
 	r.Post("/{id}/unlock", a.unlockSealed)
 	r.Put("/{id}", a.saveSealed)
+	r.Post("/{id}/render", a.previewSealed)
 	r.Get("/{id}/history", a.sealedHistory)
 	r.Delete("/{id}", a.deleteSealed)
 	r.Get("/{id}/grants", a.sealedGrants)
@@ -111,12 +112,7 @@ func (a api) sealedDoc(w http.ResponseWriter, r *http.Request) {
 		a.fail(w, r, err)
 		return
 	}
-	// Quien lo recibió puede no ser del área: sus [[enlaces]] van como texto.
-	opts := wiki.Options{LinksAsText: true}
-	if d.IsAuthor {
-		opts = wiki.Options{Base: "/w/" + d.WsSlug}
-	}
-	html, toc, err := wiki.Render(v.Content.Markdown, opts)
+	html, toc, err := wiki.Render(v.Content.Markdown, sealedOptions(d))
 	if err != nil {
 		a.fail(w, r, err)
 		return
@@ -125,6 +121,41 @@ func (a api) sealedDoc(w http.ResponseWriter, r *http.Request) {
 	out["revision"], out["current_revision"], out["can_edit"] = v.Revision.Number, d.Revision, v.CanEdit
 	out["updated_by"], out["updated_at"] = v.Revision.CreatedBy, v.Revision.CreatedAt
 	a.json(w, http.StatusOK, out)
+}
+
+// sealedOptions: quien lo recibió puede no ser del área, y sus [[enlaces]] van como texto.
+func sealedOptions(d repo.SealedDoc) wiki.Options {
+	if d.IsAuthor {
+		return wiki.Options{Base: "/w/" + d.WsSlug}
+	}
+	return wiki.Options{LinksAsText: true}
+}
+
+// previewSealed es la vista previa del editor, con el documento abierto: quien lo recibió puede no
+// ser del área y no llega a /w/{ws}/render. No guarda nada.
+func (a api) previewSealed(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		Markdown string `json:"markdown"`
+	}
+	if !a.decode(w, r, &in) {
+		return
+	}
+	d, open, err := a.Sealed.Doc(r.Context(), currentUser(r), sessionOf(r), chi.URLParam(r, "id"))
+	if err == nil && !open {
+		err = sealed.ErrLocked
+	}
+	if err != nil {
+		a.fail(w, r, err)
+		return
+	}
+	opts := sealedOptions(d)
+	opts.SourceLines = true // para desplazar juntas las dos columnas (§4.2)
+	html, _, err := wiki.Render(in.Markdown, opts)
+	if err != nil {
+		a.fail(w, r, err)
+		return
+	}
+	a.json(w, http.StatusOK, map[string]string{"html": html})
 }
 
 // unlockSealed abre el documento en esta sesión: con su contraseña, o con la clave de bóveda de

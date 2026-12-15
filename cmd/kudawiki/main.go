@@ -232,6 +232,10 @@ func runInit(ctx context.Context, cfg config.Config, email, name string) error {
 	if email == "" || name == "" {
 		return errors.New("init requires KUDAWIKI_INIT_EMAIL and KUDAWIKI_INIT_NAME (deploy/.env)")
 	}
+	// Con una base ya creada, una llave nueva no abriría sus secretos: se niega antes de tocar nada.
+	if exists(cfg.DBPath()) {
+		return fmt.Errorf("there is already a database at %s: init only creates new installations", cfg.DBPath())
+	}
 	password, err := readPassword()
 	if err != nil {
 		return err
@@ -240,7 +244,10 @@ func runInit(ctx context.Context, cfg config.Config, email, name string) error {
 		return err
 	}
 	if err := initDB(ctx, cfg, email, name, password); err != nil {
-		os.Remove(cfg.MasterKeyFile)
+		// La base no existía al empezar (se miró arriba): la que quedó a medias es de esta corrida.
+		for _, f := range []string{cfg.MasterKeyFile, cfg.DBPath(), cfg.DBPath() + "-wal", cfg.DBPath() + "-shm"} {
+			os.Remove(f)
+		}
 		return consoleError(err, cfg)
 	}
 	// La llave de respaldo (§13.3): aparte de la MASTER_KEY, para la copia que sale del servidor.
@@ -250,6 +257,36 @@ func runInit(ctx context.Context, cfg config.Config, email, name string) error {
 	fmt.Println("kudawiki initialized; back up the master key separately from the data:", cfg.MasterKeyFile)
 	fmt.Println("and the backup key, without which the offsite copies cannot be read:", cfg.Backup.KeyFile)
 	return nil
+}
+
+// checkInstalled dice qué falta antes de arrancar. Sin la base tampoco se sigue: abrirla crearía
+// una vacía, y una wiki que perdió sus datos parecería sana.
+func checkInstalled(cfg config.Config) error {
+	_, keyErr := crypto.LoadMasterKey(cfg.MasterKeyFile)
+	noKey, hasDB := errors.Is(keyErr, os.ErrNotExist), exists(cfg.DBPath())
+	switch {
+	case noKey && !hasDB:
+		return fmt.Errorf("there is no wiki here: %s and %s do not exist. "+
+			"New installation: run `kudawiki init` (Docker: `docker compose run --rm init`). "+
+			"If there was a wiki, its data was deleted (Docker: the volumes were removed and created again, empty): "+
+			"run init and then restore a backup from the panel, with the master.key of that wiki", cfg.DBPath(), cfg.MasterKeyFile)
+	case noKey:
+		return fmt.Errorf("the database %s exists but its master key %s is missing: "+
+			"put your copy of master.key back there, or rebuild it with `kudawiki masterkey combine`; init cannot recreate it",
+			cfg.DBPath(), cfg.MasterKeyFile)
+	case keyErr != nil:
+		return keyErr
+	case !hasDB:
+		return fmt.Errorf("the master key is in place but the database %s is missing: "+
+			"put a backup back with `kudawiki restore <file>`", cfg.DBPath())
+	}
+	return nil
+}
+
+// exists da por presente lo que no se puede mirar (permisos): solo falta lo que seguro no está.
+func exists(path string) bool {
+	_, err := os.Stat(path)
+	return !errors.Is(err, os.ErrNotExist)
 }
 
 func initDB(ctx context.Context, cfg config.Config, email, name, password string) error {
@@ -327,8 +364,8 @@ func runServe(ctx context.Context, cfg config.Config, insecureHTTP bool) error {
 
 	// Sin llave no se arranca: sin ella la contraseña SMTP guardada y los sellados serían
 	// ilegibles (SPEC §6.3). Se mira antes de migrar; su versión, después (masterkey.Load).
-	if _, err = crypto.LoadMasterKey(cfg.MasterKeyFile); err != nil {
-		return fmt.Errorf("%w (run `kudawiki init` first)", err)
+	if err := checkInstalled(cfg); err != nil {
+		return err
 	}
 	// "Restaurar" del panel: el respaldo marcado se restaura aquí, con la base todavía cerrada.
 	restored := restorePending(cfg, logger)

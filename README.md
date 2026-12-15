@@ -11,13 +11,23 @@
 
 <a href="https://github.com/sponsors/athomo001"><img src="https://img.shields.io/badge/Sponsor-GitHub%20Sponsors-ea4aaa?style=for-the-badge&logo=githubsponsors&logoColor=white" alt="Sponsor en GitHub Sponsors" /></a>
 
-[Instalar](INSTALAR.md) · [Seguridad y cifrado](SECURITY.md) · [Cambios](CHANGELOG.md) · [Releases](https://github.com/athomo001/kudawiki/releases) · [Licencia](LICENSE)
+[Cómo se ve](#cómo-se-ve) · [Qué se cifra](#qué-se-cifra) · [Configuración](#configuración) · [Instalar](INSTALAR.md) · [Seguridad y cifrado](SECURITY.md) · [Cambios](CHANGELOG.md) · [Releases](https://github.com/athomo001/kudawiki/releases) · [Licencia](LICENSE)
 
 </div>
 
 ## Qué es
 
 Kudawiki es una **wiki corporativa ligera y autocontenida** para organizaciones que necesitan **aislamiento estricto de la información entre áreas** (TI, Finanzas, RRHH…). Cada área es un espacio de trabajo independiente: sus páginas, archivos y búsquedas no existen para quien no es miembro. Todo va en **un solo binario** (backend, SQLite e interfaz) que corre en **un solo contenedor Docker**, sin servicios externos y sin internet.
+
+## Cómo se ve
+
+<img src=".github/capturas/pagina.png" alt="Una página de la wiki: a la izquierda el menú del área con sus carpetas y la sección Sellados, al centro el artículo con un aviso y una tabla, y a la derecha su índice">
+
+| **El editor**, con vista previa | **Modo oscuro** |
+| :---: | :---: |
+| <img src=".github/capturas/editor.png" alt="Editor de una página: el Markdown a la izquierda y la vista previa a la derecha"> | <img src=".github/capturas/pagina-oscuro.png" alt="La misma página en modo oscuro"> |
+
+*Capturas de la wiki con datos de ejemplo.* Más abajo: [documentos sellados](#documentos-sellados) y [administración](#configuración).
 
 ## Comparación
 
@@ -61,6 +71,10 @@ Kudawiki es una **wiki corporativa ligera y autocontenida** para organizaciones 
 
 Para lo que no debe ver nadie más: claves, contratos, notas delicadas. **Ni los admins ni el superadmin los pueden ver desde la wiki.**
 
+| **Al sellar** se elige la ruta y cómo se abre | **Cerrado** solo muestra su ruta |
+| :---: | :---: |
+| <img src=".github/capturas/sellar.png" alt="Diálogo Sellar documento: la ruta, las opciones Pide una contraseña y Con mi sesión abierta, y el aviso de que la contraseña no se recupera"> | <img src=".github/capturas/sellado-cerrado.png" alt="Un documento sellado cerrado: se ven su ruta y su autor, y pide la contraseña para abrirlo"> |
+
 - **Su propia sección.** Están en **Sellados**, en el menú de cada área, ordenados en carpetas y aparte de las páginas. No salen en la búsqueda.
 - **Cifrados con sus archivos** (XChaCha20-Poly1305), también el historial. Los archivos de cada persona van en su propia carpeta.
 - **El autor elige cómo se abren:**
@@ -73,9 +87,9 @@ Para lo que no debe ver nadie más: claves, contratos, notas delicadas. **Ni los
 
 - **Se comparten solo si el autor quiere**, persona por persona; cada una los abre con su bóveda personal. Llevan marca de agua.
 
-**Cómo se hace:** en el menú del área, *Sellados → Sellar documento*. O, al escribir una página nueva, el botón *Sellar documento* del editor: la dirección pasa de `área/ruta` a `área / Sellados / ruta`. Las imágenes se adjuntan con el documento ya sellado, para que queden cifradas.
+**Cómo se hace:** en el menú del área, *Sellados → Sellar documento*. O, al escribir una página nueva, el botón *Sellar documento* del editor: la dirección pasa de `área/ruta` a `área / Sellados / ruta`. Se escribe en el mismo editor que las páginas, con vista previa, y al apretar *Sellar* un diálogo pide la ruta y cómo se abre. Las imágenes puestas en *Sellados → Sellar documento* se guardan cifradas. Las que se pegaron en una página nueva antes de sellarla ya están en el área, sin cifrar: el diálogo lo avisa.
 
-Qué más se cifra y qué no: [SECURITY.md](SECURITY.md#qué-se-cifra).
+Qué más se cifra y qué no: [Qué se cifra](#qué-se-cifra).
 
 ### Identidad
 
@@ -90,6 +104,51 @@ Qué más se cifra y qué no: [SECURITY.md](SECURITY.md#qué-se-cifra).
 - Salud del contenido, `doctor --security`, métricas para Prometheus.
 - Importa Wiki.js 2.x y carpetas Markdown; exporta un área completa.
 - Marca de la empresa, modos claro, oscuro y rosa, interfaz en español e inglés, y fuentes de lectura accesibles.
+
+## Qué se cifra
+
+| Qué | Cifrado | Quién lo puede abrir |
+| :--- | :---: | :--- |
+| Sellado **con contraseña**: texto, historial y archivos | ✅ | Quien sabe la contraseña y las personas a las que su autor dio acceso |
+| Sellado que abre **con la sesión** | ✅ | Su autor y a quienes dio acceso; también quien controle el servidor y tenga `master.key` |
+| Secretos: segundo factor, contraseñas de SMTP y LDAP, correos en cola | ✅ | La wiki, con `master.key` |
+| Copia del respaldo fuera del servidor (S3) | ✅ | Quien tenga `backup.key` |
+| Contraseñas de las cuentas | Solo su hash | Nadie: no se guardan (Argon2id) |
+| **Páginas normales** y sus archivos | ❌ | Dentro de la wiki las protege el aislamiento entre áreas; quien copie el disco del servidor las lee |
+| **Respaldos locales** y descargados | ❌ | Traen las páginas en claro; los sellados y los secretos siguen cifrados adentro |
+
+- **Dos llaves, ninguna en la base ni en los respaldos:** `master.key` (la wiki) y `backup.key` (las copias externas). Hay que guardar una copia de cada una fuera del servidor.
+- **Para proteger también las páginas normales**, cifrar el disco del servidor.
+- Se usan XChaCha20-Poly1305, Argon2id y X25519, de la librería oficial de Go. El detalle está en [SECURITY.md](SECURITY.md#qué-se-cifra).
+
+## Configuración
+
+**Desde el panel**, en *Administración*, sin reiniciar nada:
+
+| **Apariencia**: nombre, colores, logo y condiciones de uso | **Directorio**: LDAP o Active Directory |
+| :---: | :---: |
+| <img src=".github/capturas/apariencia.png" alt="Administración, Apariencia: título del sitio, empresa, mensaje del login y condiciones de uso"> | <img src=".github/capturas/directorio.png" alt="Administración, Directorio: tipo de directorio, servidores y StartTLS"> |
+
+| **Respaldos**: hora, cuántos se guardan y destino S3 | **Auditoría**: quién hizo qué y cuándo |
+| :---: | :---: |
+| <img src=".github/capturas/respaldos.png" alt="Administración, Respaldos: hora del respaldo diario, cuántos se guardan y destino externo"> | <img src=".github/capturas/auditoria.png" alt="Administración, Auditoría: lista de acciones con fecha, persona y filtros"> |
+
+También se configuran ahí el correo (SMTP), las plantillas, las personas y las áreas.
+
+**Del servidor**, en el archivo `.env` junto a `compose.yaml`. Se aplica con `docker compose up -d`:
+
+| Variable | Para qué | Si se omite |
+| :--- | :--- | :--- |
+| `KUDAWIKI_BASE_URL` | La dirección con que se entra. Fuera de `localhost` tiene que ser `https://` | `http://localhost:8080` |
+| `KUDAWIKI_PORT` | El puerto del servidor | `8080` |
+| `KUDAWIKI_TRUST_PROXY` | `true` si hay un proxy inverso delante | `false` |
+| `KUDAWIKI_BIND` | `0.0.0.0` la abre a la red, solo con el TLS de la propia wiki | `127.0.0.1` |
+| `KUDAWIKI_TLS_CERT_FILE`, `KUDAWIKI_TLS_KEY_FILE` | Certificado y llave, para usar TLS sin proxy | Sin TLS propio |
+| `KUDAWIKI_VERSION` | `1` sigue la última 1.x; `1.0.0` la deja fija | `1` |
+| `KUDAWIKI_METRICS_ALLOW_CIDRS` | Redes que pueden leer `/metrics` | Nadie |
+| `KUDAWIKI_TIME_NTP_SERVER` | Servidor NTP con que *Salud* compara el reloj | No se compara |
+
+Lo que se fija en el servidor manda sobre el panel, que lo muestra bloqueado. Los pasos con proxy y con TLS están en [INSTALAR.md](INSTALAR.md).
 
 ## Instalar
 
@@ -117,9 +176,8 @@ atrás, está en **[INSTALAR.md](INSTALAR.md)**.
 
 ## Uso diario
 
-Casi todo se hace desde *Administración*: marca de la empresa, correo, directorio LDAP o Active
-Directory, respaldos (respaldar, descargar, subir y restaurar con un clic) y la auditoría. La
-consola es para lo que no se puede hacer desde la web:
+Casi todo se hace desde [*Administración*](#configuración). La consola es para lo que no se puede
+hacer desde la web:
 
 ```sh
 docker compose exec kudawiki /kudawiki admin unlock ana@acme.cl         # nadie puede entrar
@@ -127,6 +185,10 @@ docker compose exec kudawiki /kudawiki admin set-password ana@acme.cl   # cambia
 docker compose exec kudawiki /kudawiki doctor --security                # revisar la instalación
 docker compose exec kudawiki /kudawiki                                  # lista todos los comandos
 ```
+
+**No borrar los volúmenes** `kudawiki_data` y `kudawiki_keys` (`down -v`, o *Volumes* en Docker
+Desktop): ahí están la base, los respaldos locales y la llave maestra. Si la wiki no arranca,
+[`INSTALAR.md`](INSTALAR.md#si-la-wiki-no-arranca) explica cada mensaje.
 
 **Actualizar** (en la carpeta del `compose.yaml`; la wiki respalda la base antes de migrar):
 

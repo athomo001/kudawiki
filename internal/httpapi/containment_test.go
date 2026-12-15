@@ -456,7 +456,7 @@ func TestEveryRouteIsInTheMatrix(t *testing.T) {
 	// Sus archivos, con el documento abierto: TestSealedFiles.
 	// Vincular, desanclar, sincronizar, el estado y la depuración también: TestLDAPLinkAndDetach y TestLDAPSync.
 	elsewhere := []string{
-		"GET /api/sealed/{id}", "PUT /api/sealed/{id}", "DELETE /api/sealed/{id}", "POST /api/sealed/{id}/unlock", "GET /api/sealed/{id}/history",
+		"GET /api/sealed/{id}", "PUT /api/sealed/{id}", "DELETE /api/sealed/{id}", "POST /api/sealed/{id}/unlock", "POST /api/sealed/{id}/render", "GET /api/sealed/{id}/history",
 		"GET /api/sealed/{id}/grants", "POST /api/sealed/{id}/grants", "DELETE /api/sealed/{id}/grants/{user_id}", "GET /api/me/sealed", "POST /api/me/vault",
 		"POST /api/sealed/{id}/files", "GET /api/sealed/{id}/files/{file_id}",
 		"POST /api/admin/users/{id}/link-ldap", "POST /api/admin/workspaces/{id}/members/{user_id}/detach",

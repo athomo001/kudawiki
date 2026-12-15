@@ -140,7 +140,16 @@ KUDAWIKI_TLS_KEY_FILE=/tls/key.pem
 ## Qué trae `compose.yaml`
 
 Un servicio, `kudawiki` (el contenedor se llama igual), y dos volúmenes: `kudawiki_data` (base,
-archivos y respaldos) y `kudawiki_keys` (las llaves). Viene endurecido:
+archivos y respaldos) y `kudawiki_keys` (las llaves).
+
+> [!WARNING]
+> **Esos dos volúmenes son la wiki.** Apagar el servidor, `docker compose down` o actualizar no los
+> tocan. `docker compose down -v`, `docker volume rm`, `docker volume prune -a` o borrarlos en la
+> pestaña *Volumes* de Docker Desktop eliminan la base, los respaldos locales y la llave maestra
+> juntos, y el siguiente `up` los crea de nuevo, vacíos. Por eso hacen falta, fuera del servidor, un
+> respaldo y el `master.key`: en lugares distintos.
+
+Viene endurecido:
 
 - Sistema de archivos de solo lectura salvo `/data`, y `/tmp` en memoria.
 - Usuario sin privilegios, sin capacidades (`cap_drop: [ALL]`) y sin escalada (`no-new-privileges`).
@@ -176,6 +185,21 @@ docker compose stop kudawiki
 docker compose run --rm kudawiki restore /data/backups/<archivo>.tar.zst
 docker compose up -d
 ```
+
+### Si la wiki no arranca
+
+`docker compose logs --tail 5 kudawiki` dice qué falta:
+
+| El mensaje dice | Qué pasó | Qué hacer |
+| :--- | :--- | :--- |
+| `there is no wiki here` | No hay base ni llave: falta `init`, o se borraron los volúmenes | `docker compose stop`, `docker compose run --rm init` y `docker compose up -d`. Si había una wiki, después [restaurar su respaldo](#pasar-la-wiki-a-otro-servidor) con su `master.key` |
+| `its master key … is missing` | Está la base, falta la llave | Devolver la copia de `master.key` a `/keys`. `init` no sirve: se niega, porque una llave nueva no abre esa base |
+| `the database … is missing` | Está la llave, falta la base | `docker compose run --rm kudawiki restore /data/backups/<archivo>.tar.zst` |
+| `the master key does not belong to this database` | La llave es de otra instalación | Poner la de esta |
+
+Un respaldo de otra wiki restaurado desde el panel no necesita guardar la llave de origen: al
+restaurarlo, sus secretos quedan cifrados con la llave de este servidor, y con esa arranca siempre.
+El `master.key` que hay que guardar desde entonces es el de este servidor.
 
 ## Versiones
 

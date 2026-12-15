@@ -40,7 +40,7 @@ func TestSealed(t *testing.T) {
 	for _, who := range []string{"viewerTI", "adminTI", "super", "adminFin", "outsider"} {
 		for _, req := range []struct{ method, path, body string }{
 			{"GET", doc, ""}, {"POST", doc + "/unlock", `{"password":"` + pass + `"}`}, {"PUT", doc, `{"title":"x","markdown":"x","base_revision":1}`},
-			{"GET", doc + "/history", ""}, {"DELETE", doc, `{"confirm":"BORRAR"}`},
+			{"POST", doc + "/render", `{"markdown":"x"}`}, {"GET", doc + "/history", ""}, {"DELETE", doc, `{"confirm":"BORRAR"}`},
 		} {
 			f.expect(t, who, req.method, req.path, req.body, http.StatusNotFound)
 		}
@@ -67,7 +67,13 @@ func TestSealed(t *testing.T) {
 	f.cookies["editorTI"] = own
 	*f.clock = f.clock.Add(16 * time.Minute)
 	f.expect(t, "editorTI", "PUT", doc, `{"title":"kwsellado","markdown":"v2","base_revision":1}`, http.StatusLocked)
+	f.expect(t, "editorTI", "POST", doc+"/render", `{"markdown":"x"}`, http.StatusLocked)
 	f.expect(t, "editorTI", "POST", doc+"/unlock", `{"password":"`+pass+`"}`, http.StatusNoContent)
+
+	// La vista previa del editor, con las líneas para desplazar las dos columnas; no guarda nada.
+	if got := f.expect(t, "editorTI", "POST", doc+"/render", `{"markdown":"**hola**"}`, http.StatusOK); !strings.Contains(got, "data-line") || !strings.Contains(got, "hola") {
+		t.Errorf("preview: %s", got)
+	}
 
 	// Guardar: sin propuestas, con la revisión de base para no pisar a nadie.
 	f.expect(t, "editorTI", "PUT", doc, `{"title":"kwsellado","markdown":"kwsellado v2","base_revision":1}`, http.StatusOK)

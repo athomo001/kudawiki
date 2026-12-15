@@ -26,7 +26,6 @@
   import Shared from './Shared.svelte';
   import Shares from './Shares.svelte';
   import Sealed from './Sealed.svelte';
-  import SealedNew from './SealedNew.svelte';
   import NotFound from './NotFound.svelte';
   import SiteFooter from '../components/SiteFooter.svelte';
 
@@ -158,6 +157,8 @@
   const editing = $derived((sub === 'new' && canEdit(area)) || (kind === 'edit' && canWrite(area)) || !!proposalView?.[2]);
   // CodeMirror pesa: se descarga solo al abrir el editor, no para leer.
   const loadEditor = () => import('./Editor.svelte');
+  const loadSealedNew = () => import('./SealedNew.svelte');
+  const sealedEdit = $derived(kind === 'sealed' ? pageSlug.match(/^([0-9A-Z]{26})\/edit$/) : null);
   // Plantillas trae CodeMirror como el editor: se carga al abrirla, no con la wiki (QA-13).
   const loadTemplates = () => import('./Templates.svelte');
 
@@ -280,11 +281,21 @@
         proposal={proposalView?.[1]}
         {selfId}
         {refs}
+        {sealedRefs}
+        onsealed={loadSealed}
         onsaved={changed}
         {editorMode}
         {oneditormode}
       />{/key}
   {/await}
+{:else if sub === 'sealed/new' && canSeal}
+  {#await loadSealedNew() then { default: SealedNew }}
+    <SealedNew {area} {refs} {sealedRefs} oncreated={loadSealed} {editorMode} {oneditormode} />
+  {/await}
+{:else if sealedEdit}
+  <main id="contenido" tabindex="-1">
+    <Sealed id={sealedEdit[1] ?? ''} edit inArea {refs} {editorMode} {oneditormode} />
+  </main>
 {:else}
 <div class="area" class:menu-open={menuOpen}>
   <button type="button" class="secondary menu-toggle" aria-expanded={menuOpen} aria-controls="area-menu" onclick={() => (menuOpen = !menuOpen)}>
@@ -371,7 +382,7 @@
           </ul>
         {/if}
         {#if canSeal}
-          <a class="nav-item" href={`${base}/sealed/new`} aria-current={sub === 'sealed/new' ? 'page' : undefined}><Icon name="plus" size={16} /> {t('sealed.new')}</a>
+          <a class="nav-item" href={`${base}/sealed/new`}><Icon name="plus" size={16} /> {t('sealed.new')}</a>
         {/if}
       </section>
     {/if}
@@ -426,8 +437,6 @@
           <SearchResults {area} />
         {:else if sub === 'shared' && !area.personal}
           <Shared {area} id="" onchanged={loadShared} />
-        {:else if sub === 'sealed/new' && canSeal}
-          <SealedNew {area} refs={sealedRefs} oncreated={loadSealed} />
         {:else if sub === 'shares' && area.role === 'admin' && !area.personal}
           <Shares {area} context={adminContext} />
         {:else if kind === 'tags'}

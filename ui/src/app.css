@@ -711,7 +711,7 @@ th { font-size: 0.875rem; color: var(--kw-text-muted); font-weight: 600; }
 .editor-desc { flex: 2 1 18rem; }
 .editor-tags { flex: 1 1 14rem; }
 .editor-desc input, .editor-tags input { flex: 1; min-width: 0; }
-/* --kw-split lo pone el divisor (Editor.svelte): ancho del Markdown, del 20 al 80 %. */
+/* --kw-split lo pone el divisor (MarkdownEditor.svelte): ancho del Markdown, del 20 al 80 %. */
 .editor-body { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, var(--kw-split, 50%)) 0.5rem minmax(0, 1fr); }
 .editor-source { min-height: 0; overflow: auto; background: var(--kw-editor-source-bg); }
 .editor-split { position: relative; cursor: col-resize; touch-action: none; }
@@ -1372,12 +1372,10 @@ label.check-hint { align-items: flex-start; gap: 0.625rem; }
   .savebar { margin-inline: -1.25rem; padding-inline: 1.25rem; }
 }
 
-/* Documentos sellados (§6): el formulario y el editor sin autoguardado, y la lista del árbol. */
+/* Documentos sellados (§6): el diálogo de sellar, la pantalla de abrir y la lista del árbol. */
 .sealed-form { max-width: 48rem; }
-.sealed-form input, .sealed-form textarea { font-weight: 400; }
-.sealed-form textarea { font-family: var(--font-mono, ui-monospace, monospace); font-size: 0.875rem; }
-.sealed-attach { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 0.75rem; }
-.sealed-attach button { display: inline-flex; align-items: center; gap: 0.375rem; }
+.sealed-form input { font-weight: 400; }
+.modal .sealed-form > p { margin: 0; }
 .sealed-passwords { display: grid; gap: 0.75rem; grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr)); }
 .sealed-lock { max-width: 40rem; }
 .sealed-actions { display: grid; gap: 0.25rem; justify-items: start; margin-top: 1rem; }
@@ -1391,6 +1389,8 @@ label.check-hint { align-items: flex-start; gap: 0.625rem; }
 .sealed-mode legend { padding: 0; margin-bottom: 0.5rem; font-weight: 600; }
 .sealed-mode label, .sealed-lost label { display: flex; align-items: baseline; gap: 0.5rem; }
 .sealed-mode small { display: block; }
+.sealed-mode label { padding: 0.625rem 0.75rem; border: 1px solid var(--kw-line); border-radius: 6px; cursor: pointer; }
+.sealed-mode label:has(:checked) { border-color: var(--kw-primary); background: var(--kw-bg-subtle); }
 .sealed-lost { display: grid; gap: 0.5rem; padding: 0.875rem 1rem; border: 2px solid var(--kw-state-warning); border-radius: 6px; background: var(--kw-warning-bg); }
 .sealed-lost p { margin: 0; }
 .sealed-lost strong { font-size: 1rem; color: var(--kw-state-warning); }

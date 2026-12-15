@@ -10,7 +10,7 @@
   // negrita, cursiva, enlace a otra página, lista, bloque de código, imagen e "Insertar bloque",
   // más lo que el dueño pidió de la barra de Wiki.js y el texto oculto (§4.10). Solo escribe
   // sintaxis que el render del servidor entiende: Kudawiki no tiene subíndice ni superíndice.
-  let { view, onimage, onfiles }: { view: () => EditorView | undefined; onimage: () => void; onfiles: () => void } = $props();
+  let { view, onimage, onfiles }: { view: () => EditorView | undefined; onimage: () => void; onfiles?: () => void } = $props();
 
   type Tool = { key: Key; icon?: IconName; text?: string; cls?: string; keys?: string; run: (v: EditorView) => void };
   const tools: Tool[] = [
@@ -89,7 +89,7 @@
     </button>
   {/each}
   <button type="button" class="tb" aria-label={t('toolbar.image')} title={t('toolbar.image')} onclick={onimage}><Icon name="image" size={16} /></button>
-  <button type="button" class="tb" aria-label={t('toolbar.files')} title={t('toolbar.files')} onclick={onfiles}><Icon name="files" size={16} /></button>
+  {#if onfiles}<button type="button" class="tb" aria-label={t('toolbar.files')} title={t('toolbar.files')} onclick={onfiles}><Icon name="files" size={16} /></button>{/if}
   <ImageMenu {view} />
   <Dropdown bind:this={menu} label={t('toolbar.insert')} class="tb tb-text" align="start">
     {#snippet trigger()}{t('toolbar.insert')}{/snippet}

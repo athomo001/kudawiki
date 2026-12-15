@@ -114,7 +114,7 @@
   const adminArea = $derived(route.path.match(/^\/admin\/areas\/([0-9A-Z]{26})(\/members)?$/));
   // Un sellado fuera de su área (§6): el superadmin no es miembro, y el aviso al autor lleva aquí.
   // Si quien lo abre es del área, se ve dentro de ella, con su árbol.
-  const sealedPath = $derived(route.path.match(/^\/sealed\/([0-9A-Z]{26})$/));
+  const sealedPath = $derived(route.path.match(/^\/sealed\/([0-9A-Z]{26})(\/edit)?$/));
   const ldapTab = $derived(route.path.match(/^\/admin\/ldap(?:\/(rules|sync|test))?$/));
   // El espacio personal (§7) no viene entre las áreas: el propio se arma con el rol de su dueño
   // (admin) y uno ajeno, solo para el superadmin, como lector y en modo auditoría. Si no existe,
@@ -131,7 +131,10 @@
   // Igual que en Area.svelte: un lector abre el editor solo para proponer (§19.5).
   const editing = $derived.by(() => {
     const sub = areaPath?.[2] ?? '';
+    if (sealedPath?.[2]) return true;
     if (!area) return false;
+    if (sub === 'sealed/new') return canEdit(area) && !area.audit;
+    if (/^sealed\/[0-9A-Z]{26}\/edit$/.test(sub)) return true;
     return (sub === 'new' && canEdit(area)) || (sub.startsWith('edit/') && canWrite(area)) || /^proposals\/[^/]+\/edit$/.test(sub);
   });
 
@@ -273,13 +276,13 @@
         </main>
       </div>
     {:else}
-      <main id="contenido" tabindex="-1" class="view">
+      <main id="contenido" tabindex="-1" class:view={!editing}>
         {#if route.path === '/'}
           {#if !me.workspaces.length}<Home {me} />{/if}
         {:else if route.path === '/me'}
           <MyHome {me} />
         {:else if sealedPath}
-          <Sealed id={sealedPath[1] ?? ''} memberOf={[me.personal.slug, ...me.workspaces.map((w) => w.slug)]} />
+          <Sealed id={sealedPath[1] ?? ''} edit={!!sealedPath[2]} editorMode={me.editor_mode} oneditormode={(m) => savePrefs({ editor_mode: m })} memberOf={[me.personal.slug, ...me.workspaces.map((w) => w.slug)]} />
         {:else}
           <NotFound />
         {/if}

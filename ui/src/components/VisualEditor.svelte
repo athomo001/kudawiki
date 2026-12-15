@@ -3,6 +3,7 @@
   import { Editor, rootCtx, defaultValueCtx, remarkStringifyOptionsCtx } from '@milkdown/kit/core';
   import {
     commonmark,
+    imageSchema,
     toggleStrongCommand,
     toggleEmphasisCommand,
     wrapInHeadingCommand,
@@ -17,7 +18,7 @@
   import { history } from '@milkdown/kit/plugin/history';
   import { listener, listenerCtx } from '@milkdown/kit/plugin/listener';
   import { clipboard } from '@milkdown/kit/plugin/clipboard';
-  import { callCommand, getMarkdown, insert } from '@milkdown/kit/utils';
+  import { $view as nodeView, callCommand, getMarkdown, insert } from '@milkdown/kit/utils';
   import { toVisual, fromVisual } from '../lib/visual';
   import { t, type Key } from '../lib/i18n/index.svelte';
   import Icon, { type IconName } from './Icon.svelte';
@@ -28,12 +29,14 @@
   let {
     markdown,
     label,
+    imageSrc,
     onchange,
     onfiles,
     onimage,
   }: {
     markdown: string;
     label: string;
+    imageSrc?: (url: string) => string;
     onchange: (md: string) => void;
     onfiles: (files: File[]) => void;
     onimage: () => void;
@@ -60,6 +63,16 @@
     editor?.action(insert(toVisual(md)));
   }
 
+  // La imagen se ve desde imageSrc, pero el documento conserva su dirección: copiarla o guardarla
+  // no mete un data: en el Markdown.
+  const imageView = nodeView(imageSchema.node, () => (node) => {
+    const dom = document.createElement('img');
+    dom.src = imageSrc?.(node.attrs.src) ?? node.attrs.src;
+    dom.alt = node.attrs.alt;
+    dom.title = node.attrs.title;
+    return { dom };
+  });
+
   onMount(() => {
     let alive = true;
     Editor.make()
@@ -73,6 +86,7 @@
       })
       .use(commonmark)
       .use(gfm)
+      .use(imageView)
       .use(history)
       .use(clipboard)
       .use(listener)

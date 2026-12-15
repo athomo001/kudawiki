@@ -1,12 +1,10 @@
 <script lang="ts">
   import { onMount, tick } from 'svelte';
-  import type { EditorView } from '@codemirror/view';
   import {
     api,
     ApiError,
     canEdit,
     codeOf,
-    mediaMarkdown,
     rankOf,
     timeAgo,
     type Area,
@@ -14,7 +12,6 @@
     type Draft,
     type DraftRef,
     type Template,
-    type MediaFile,
     type Level,
     type EditorMode,
     type Page,
@@ -23,21 +20,15 @@
     type ProposalDetail,
     type Upload,
   } from '../lib/api';
-  import { createEditor, insertBlock } from '../lib/editor';
-  import { enhance } from '../lib/enhance';
-  import { syncScroll } from '../lib/scrollsync';
   import { t, errorText, locale } from '../lib/i18n/index.svelte';
   import { navigate, route } from '../lib/router.svelte';
-  import { handToSeal } from '../lib/seal';
   import Icon from '../components/Icon.svelte';
   import DiffView from '../components/DiffView.svelte';
   import Dialog from '../components/Dialog.svelte';
   import LevelBadge from '../components/LevelBadge.svelte';
   import FolderPicker from '../components/FolderPicker.svelte';
-  import MarkdownGuide from '../components/MarkdownGuide.svelte';
-  import EditorToolbar from '../components/EditorToolbar.svelte';
-  import FileBrowser from '../components/FileBrowser.svelte';
-  import type VisualEditorType from '../components/VisualEditor.svelte';
+  import MarkdownEditor from '../components/MarkdownEditor.svelte';
+  import SealDialog from '../components/SealDialog.svelte';
 
   // Editor a pantalla completa, con el diseño aprobado (SPEC §15). Sin slug es una página nueva.
   // Guardar envía base_revision: si otra persona guardó antes, el servidor responde 409 con su
@@ -51,6 +42,8 @@
     proposal,
     selfId,
     refs,
+    sealedRefs,
+    onsealed,
     onsaved,
     editorMode = 'markdown',
     oneditormode,
@@ -60,53 +53,17 @@
     proposal?: string;
     selfId: string;
     refs: PageRef[];
+    sealedRefs: PageRef[]; // los sellados propios, para elegir su carpeta al sellar (§6.1)
+    onsealed: () => void;
     onsaved: () => void;
     editorMode?: EditorMode;
     oneditormode?: (m: EditorMode) => void;
   } = $props();
 
-  // Modo visual (§4.2): Milkdown se alterna con el Markdown, no es otra columna. CodeMirror sigue
-  // montado y es la fuente del contenido: lo que escribe el modo visual se le pasa, y si el
-  // contenido cambia por otro lado (plantilla, borrador, conflicto) el modo visual se rearma.
-  // svelte-ignore state_referenced_locally
-  let mode = $state<EditorMode>(editorMode);
-  let visualKey = $state(0);
-  let visual = $state<VisualEditorType>();
-  let syncing = false; // el cambio de CodeMirror lo escribió el modo visual: no rearmarlo
-  const loadVisual = () => import('../components/VisualEditor.svelte');
-
-  function setMode(m: EditorMode) {
-    if (m === mode) return;
-    if (mode === 'visual') visual?.flush(); // antes de que el modo visual se desmonte
-    mode = m;
-    if (m === 'visual') visualKey++;
-    else tick().then(() => view?.focus());
-    oneditormode?.(m);
-  }
-
-  function fromVisual(md: string) {
-    if (!view || md === markdown) return;
-    syncing = true;
-    view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: md } });
-    syncing = false;
-  }
-
-  // writeHere escribe en el cursor del modo que está a la vista.
-  function writeHere(text: string) {
-    if (mode === 'visual' && visual) visual.insertMarkdown(text);
-    else view?.dispatch(view.state.replaceSelection(text));
-  }
-
-  // Inserta un archivo; con select, deja elegido el texto alternativo de la imagen para escribir
-  // la descripción encima (revisión KC-02). En el modo visual solo se inserta.
-  function writeMedia(f: Upload, after: string, select: boolean) {
-    const text = mediaMarkdown(f) + after;
-    const from = view?.state.selection.main.from ?? 0;
-    writeHere(text);
-    if (select && view && mode !== 'visual' && text.startsWith('![')) {
-      view.dispatch({ selection: { anchor: from + 2, head: from + text.indexOf('](') } });
-    }
-  }
+  const formId = $props.id();
+  // El cuerpo del editor se monta cuando ya está el contenido con que empieza.
+  let ready = $state(false);
+  let editor = $state<ReturnType<typeof MarkdownEditor>>();
 
   let title = $state('');
   // Ruta de la página: en una nueva es dónde se crea; en una existente, cambiarla la mueve al
@@ -123,12 +80,10 @@
   let level = $state<Level | null>(null);
   const levels = $derived(([1, 2, 3] as Level[]).filter((n) => n <= rankOf(area.role)));
   let base = $state(0);
-  let previewHtml = $state('');
   let busy = $state(false);
   let error = $state('');
   let conflict = $state<Conflict | null>(null);
   let picking = $state(false);
-  let guide = $state(false);
   // mustPropose: en esta ruta quien escribe no publica directo. draft: la propuesta que se edita.
   let mustPropose = $state(false);
   let draft = $state<ProposalDetail | null>(null);
@@ -139,87 +94,15 @@
   // Por propuesta solo viajan el título, el contenido y el idioma: la ruta, el nivel y los
   // metadatos los cambia quien publica directo.
   const contentOnly = $derived(!!draft || mustPropose);
-  let host: HTMLDivElement;
-  let view: EditorView | undefined;
-  let timer: ReturnType<typeof setTimeout>;
-  let preview = $state<HTMLElement>();
-  let previewPane: HTMLElement;
-  let unsync: (() => void) | undefined;
-
   const back = $derived(proposal ? `/w/${area.slug}/proposals/${proposal}` : slug ? `/w/${area.slug}/p/${slug}` : `/w/${area.slug}`);
 
-  // Divisor entre el Markdown y la vista previa: se arrastra o se mueve con las flechas, y el
-  // ancho queda en este navegador (es una preferencia de pantalla, no del perfil).
-  const SPLIT_KEY = 'kw.editor.split';
-  const clamp = (n: number) => Math.min(80, Math.max(20, Math.round(n)));
-  // Sin almacenamiento (modo privado estricto, sitio bloqueado) localStorage lanza: el editor abre
-  // igual, con el divisor al medio, y solo se pierde el recuerdo del ancho (QA-10).
-  function savedSplit(): number {
-    try {
-      return clamp(Number(localStorage.getItem(SPLIT_KEY)) || 50);
-    } catch {
-      return 50;
-    }
-  }
-  let split = $state(savedSplit());
-  let body = $state<HTMLElement>();
-  let dragging = false;
-
-  // Por CSSOM y no con un atributo style: la CSP no deja estilos en línea (SPEC §14.5).
-  $effect(() => {
-    body?.style.setProperty('--kw-split', `${split}%`);
-  });
-
-  function setSplit(n: number) {
-    split = clamp(n);
-    try {
-      localStorage.setItem(SPLIT_KEY, String(split));
-    } catch {
-      // ídem: el ancho vale solo hasta cerrar el editor
-    }
+  async function upload(file: File) {
+    const body = new FormData();
+    body.append('file', file);
+    return api<Upload>('POST', `/w/${area.slug}/media`, body);
   }
 
-  function onSplitDown(e: PointerEvent) {
-    dragging = true;
-    (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
-  }
-
-  function onSplitMove(e: PointerEvent) {
-    if (!dragging || !body) return;
-    const r = body.getBoundingClientRect();
-    setSplit(((e.clientX - r.left) / r.width) * 100);
-  }
-
-  function onSplitKey(e: KeyboardEvent) {
-    const step = { ArrowLeft: -5, ArrowRight: 5 }[e.key];
-    if (step) {
-      e.preventDefault();
-      setSplit(split + step);
-    } else if (e.key === 'Home' || e.key === 'End') {
-      e.preventDefault();
-      setSplit(e.key === 'Home' ? 20 : 80);
-    }
-  }
-
-  $effect(() => {
-    if (previewHtml && preview) enhance(preview);
-  });
-
-  // Pegar o arrastrar archivos los sube como media y escribe el enlace; nunca se guardan
-  // data: en el Markdown (SPEC §4.4).
-  async function attach(files: File[]) {
-    error = '';
-    for (const file of files) {
-      try {
-        const body = new FormData();
-        body.append('file', file);
-        const m = await api<Upload>('POST', `/w/${area.slug}/media`, body);
-        writeMedia(m, '\n', files.length === 1);
-      } catch (e) {
-        error = errorText(codeOf(e));
-      }
-    }
-  }
+  const render = async (md: string) => (await api<{ html: string }>('POST', `/w/${area.slug}/render`, { markdown: md })).html;
 
   const target = $derived(slug ?? path.trim());
   const slugPattern = /^[a-z0-9]+(-[a-z0-9]+)*(\/[a-z0-9]+(-[a-z0-9]+)*)*$/;
@@ -278,7 +161,7 @@
 
   function autosave() {
     const to = target;
-    if (!autosaves || closed || busy || saving || recover || draftsUnknown || !view || !slugPattern.test(to)) return;
+    if (!autosaves || closed || busy || saving || recover || draftsUnknown || !ready || !slugPattern.test(to)) return;
     if (draftKey() === lastKey || pending.some((d) => d.slug === to) || !(title.trim() || markdown.trim())) return;
     const key = draftKey();
     const prev = draftSlug;
@@ -305,10 +188,10 @@
     title = d.title;
     base = d.base_revision;
     if (!slug) path = d.slug;
-    view?.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: d.markdown } });
+    editor?.replace(d.markdown);
     draftSlug = target;
     lastKey = draftKey();
-    view?.focus();
+    editor?.focus();
   }
 
   async function recoverNew(ref: DraftRef) {
@@ -337,22 +220,20 @@
     navigate(back);
   }
 
-  // Sellar lo que se está escribiendo (§6.1): sigue en el formulario de sellar. El borrador
-  // autoguardado va sin cifrar, así que si no se puede borrar no se sigue.
-  async function seal() {
-    if (mode === 'visual') visual?.flush();
-    error = '';
+  // Sellar lo que se está escribiendo (§6.1): el diálogo pide la ruta y cómo se abre.
+  let sealing = $state(false);
+  let titleInput: HTMLInputElement;
+  function seal() {
+    editor?.flush();
+    if (titleInput.reportValidity()) sealing = true;
+  }
+
+  // El borrador autoguardado va sin cifrar: si no se puede borrar, no se sella.
+  async function dropBeforeSeal() {
     closed = true;
     await saving;
-    try {
-      if (draftSlug) await api('DELETE', `/w/${area.slug}/drafts/${draftSlug}`);
-    } catch (e) {
-      closed = false;
-      error = errorText(codeOf(e));
-      return;
-    }
-    handToSeal({ slug: path.trim(), title, markdown });
-    navigate(`/w/${area.slug}/sealed/new`);
+    if (draftSlug) await api('DELETE', `/w/${area.slug}/drafts/${draftSlug}`);
+    draftSlug = lastKey = '';
   }
 
   const timeOf = (iso: string) => new Intl.DateTimeFormat(locale(), { timeStyle: 'short' }).format(new Date(iso));
@@ -387,22 +268,10 @@
     approvalTimer = setTimeout(() => checkApproval(to).catch(() => {}), 300); // ignorado: solo cambia el texto del botón: el servidor decide al guardar
   });
 
-  // Vista previa con el mismo render del servidor, 300 ms después de dejar de escribir (SPEC §4.2).
-  function schedulePreview() {
-    clearTimeout(timer);
-    timer = setTimeout(async () => {
-      try {
-        previewHtml = (await api<{ html: string }>('POST', `/w/${area.slug}/render`, { markdown })).html;
-      } catch (e) {
-        error = errorText(codeOf(e));
-      }
-    }, 300);
-  }
-
   async function save(e?: SubmitEvent) {
     e?.preventDefault();
     if (busy) return;
-    if (mode === 'visual') visual?.flush(); // lo último tecleado todavía no llegó a CodeMirror
+    editor?.flush();
     busy = true;
     error = '';
     // Un autoguardado en camino llegaría después y dejaría un borrador de lo ya publicado.
@@ -473,26 +342,6 @@
     return merged ? p.result : p.markdown;
   }
 
-  // Desde la guía de Markdown: un bloque necesita su propia línea, así que se abre una si el
-  // cursor está a mitad de otra. El foco vuelve al texto cuando el diálogo ya se cerró.
-  async function insert(text: string, block: boolean) {
-    guide = false;
-    if (!view) return;
-    if (mode === 'visual') writeHere(text);
-    else if (block) insertBlock(view, text);
-    else view.dispatch(view.state.replaceSelection(text));
-    await tick();
-    view.focus();
-  }
-
-  // El botón de imagen de la barra: el mismo camino que pegar o arrastrar un archivo (§4.4).
-  let picker = $state<HTMLInputElement>();
-  function pickImages(e: Event) {
-    const input = e.currentTarget as HTMLInputElement;
-    attach([...(input.files ?? [])]);
-    input.value = '';
-  }
-
   // Plantillas (§4.9): una página nueva puede empezar desde una. El servidor llena {{fecha}} con
   // el día de quien la usa, {{autor}} y {{titulo}} (el título escrito, o el de la plantilla).
   let templates = $state<Template[]>([]);
@@ -506,25 +355,15 @@
       const u = await api<Template>('GET', `/w/${area.slug}/templates/${tpl.id}/use?title=${encodeURIComponent(title)}&today=${today}`);
       choosing = false;
       title = u.title;
-      view?.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: u.markdown ?? '' } });
+      editor?.replace(u.markdown ?? '');
       if (levels.includes(u.level)) level = u.level;
       tags = u.tags.join(', ');
       reviewDays = u.review_interval_days;
       await tick();
-      view?.focus();
+      editor?.focus();
     } catch (e) {
       error = errorText(codeOf(e));
     }
-  }
-
-  // "Archivos del área": un archivo ya subido se usa otra vez sin volver a subirlo (§4.4).
-  let browsing = $state(false);
-  async function pickFile(f: MediaFile) {
-    browsing = false;
-    if (!view) return;
-    writeMedia(f, '', true);
-    await tick();
-    view.focus();
   }
 
   // Guardar encima: se toma la revisión que ganó como base, a sabiendas de lo que se pisa.
@@ -541,7 +380,7 @@
       const p = await api<Page>('GET', `/w/${area.slug}/pages/${target}`);
       title = p.title;
       base = p.revision;
-      view?.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: p.markdown } });
+      editor?.replace(p.markdown);
       conflict = null;
     } catch (e) {
       error = errorText(codeOf(e));
@@ -549,32 +388,18 @@
   }
 
   onMount(() => {
-    const mount = (doc: string) => {
-      view = createEditor(host, doc, t('editor.source'), {
-        onChange: (v) => {
-          markdown = v;
-          schedulePreview();
-          if (mode === 'visual' && !syncing) visualKey++;
-        },
-        onSave: () => save(),
-        onFiles: attach,
-        pages: () => refs,
-      });
-      // Las dos columnas se desplazan juntas, y un clic en la vista previa lleva a esa línea (§4.2).
-      unsync = syncScroll(view, previewPane);
-      schedulePreview();
-    };
     if (proposal) {
       api<ProposalDetail>('GET', `/w/${area.slug}/proposals/${proposal}`)
         .then((p) => {
-          mount((markdown = openDraft(p)));
+          markdown = openDraft(p);
+          ready = true;
           if (!p.new_page) watchPresence(p.slug);
         })
         .catch((e) => (error = errorText(e instanceof ApiError && e.status === 404 ? 'not_found' : codeOf(e))));
     } else if (!slug) {
       // "Escribir portada" en el inicio del área llega con la ruta ya puesta (?path=portada, §4.17).
       path = new URLSearchParams(route.query).get('path') ?? '';
-      mount('');
+      ready = true;
       lastKey = draftKey();
       checkDrafts();
       api<Template[]>('GET', `/w/${area.slug}/templates`)
@@ -591,7 +416,7 @@
           level = p.level;
           base = published = p.revision;
           path = p.slug;
-          mount(p.markdown);
+          ready = true;
           lastKey = draftKey();
           watchPresence(p.slug);
           opened = p;
@@ -606,23 +431,21 @@
     }
     autosaveTimer = setInterval(autosave, AUTOSAVE_MS);
     return () => {
-      clearTimeout(timer);
       clearTimeout(approvalTimer);
       clearInterval(autosaveTimer);
       // Salir del editor por otro camino (volver, un enlace) guarda lo último escrito.
       autosave();
       presence?.close();
-      unsync?.();
-      view?.destroy();
     };
   });
 </script>
 
-<form class="editor" onsubmit={save}>
-  <header class="editor-head">
+<div class="editor">
+  <!-- El formulario es solo la cabecera: los campos de más abajo se le suman con form=. -->
+  <header><form id={formId} class="editor-head" onsubmit={save}>
     <a class="editor-back" href={back} aria-label={t('editor.back')} title={t('editor.back')}><Icon name="back" /></a>
     <div class="editor-title">
-      <input class="title-input" required maxlength="200" aria-label={t('page.title')} placeholder={t('page.title')} bind:value={title} />
+      <input class="title-input" required maxlength="200" aria-label={t('page.title')} placeholder={t('page.title')} bind:this={titleInput} bind:value={title} />
       <div class="editor-path">
         <label class="path-field">
           {area.slug} /
@@ -655,7 +478,7 @@
     {#if templates.length}
       <button type="button" class="editor-btn" onclick={() => (choosing = true)}><Icon name="template" size={16} /> {t('templates.use')}</button>
     {/if}
-    <button type="button" class="editor-btn" onclick={() => (guide = true)}><Icon name="help" size={16} /> {t('mdguide.open')}</button>
+    <button type="button" class="editor-btn" onclick={() => editor?.openGuide()}><Icon name="help" size={16} /> {t('mdguide.open')}</button>
     {#if !slug && !proposal && canEdit(area) && !area.audit}
       <button type="button" class="editor-btn" title={t('sealed.from_editor_hint')} onclick={seal}><Icon name="lock" size={16} /> {t('sealed.new')}</button>
     {/if}
@@ -668,7 +491,7 @@
       {:else if proposing}{t('editor.submit_review')}
       {:else}{t('common.save')}{/if}
     </button>
-  </header>
+  </form></header>
 
   {#if othersText}<p class="editor-note editor-presence" role="status"><Icon name="people" size={16} /> {othersText}</p>{/if}
   {#if draftsUnknown}
@@ -707,115 +530,71 @@
   {/if}
   {#if draft && continued && !approving}<p class="editor-note" role="status">{t('editor.continued')}</p>{/if}
   {#if contentOnly && !approving}<p class="editor-note">{t('editor.propose_note')}</p>{/if}
-  <!-- Como en el diseño aprobado: el formato a la izquierda, idioma y nivel a la derecha. -->
-  <div class="editor-bar">
-    {#if mode === 'markdown'}<EditorToolbar view={() => view} onimage={() => picker?.click()} onfiles={() => (browsing = true)} />{:else}<span></span>{/if}
-    <div class="editor-bar-end">
-      <div class="mode-switch" role="group" aria-label={t('editor.mode')}>
-        <button type="button" aria-pressed={mode === 'markdown'} onclick={() => setMode('markdown')}>{t('editor.mode_markdown')}</button>
-        <button type="button" aria-pressed={mode === 'visual'} onclick={() => setMode('visual')}>{t('editor.mode_visual')}</button>
-      </div>
-      <label>
-        {t('page.lang')}
-        <select bind:value={lang}><option value="es">{t('lang.es')}</option><option value="en">{t('lang.en')}</option></select>
-      </label>
-      {#if !contentOnly}
+  {#if ready}
+    <MarkdownEditor bind:this={editor} bind:markdown bind:error {area} {lang} {refs} {render} {upload} onsave={() => save()} {editorMode} {oneditormode}>
+      {#snippet options()}
         <label>
-          {t('page.level')}
-          <select bind:value={level}>
-            {#if !slug}<option value={null}>{t('level.inherit')}</option>{/if}
-            {#each levels as n (n)}<option value={n}>{t(`level.${n}`)}</option>{/each}
-          </select>
+          {t('page.lang')}
+          <select bind:value={lang}><option value="es">{t('lang.es')}</option><option value="en">{t('lang.en')}</option></select>
         </label>
-      {/if}
-    </div>
-  </div>
-  {#if !contentOnly}
-    <div class="editor-bar editor-meta">
-      <label class="editor-icon">
-        {t('page.icon')}
-        <input maxlength="16" placeholder="📘" aria-describedby="icon-hint" bind:value={icon} />
-      </label>
-      <small id="icon-hint" class="editor-icon-hint">{t('page.icon_hint')}</small>
-      <label class="editor-desc">{t('page.description')} <input maxlength="200" placeholder={t('page.description_hint')} bind:value={description} /></label>
-      <label class="editor-tags">{t('page.tags')} <input placeholder={t('page.tags_hint')} bind:value={tags} /></label>
-    </div>
-  {/if}
-
-  {#if draft?.conflict && draft.page_changes}
-    <section class="conflict" aria-labelledby="rebase-title">
-      <h2 id="rebase-title">{t('editor.rebase_title', { n: String(draft.current_revision) })}</h2>
-      <p class="muted">{t('editor.rebase_body', { n: String(draft.current_revision) })}</p>
-      <DiffView lines={draft.page_changes} />
-    </section>
-  {/if}
-
-  {#if conflict}
-    <section class="conflict" role="alert" aria-labelledby="conflict-title">
-      <h2 id="conflict-title">{t('editor.conflict_title', { name: conflict.updated_by, n: String(conflict.revision) })}</h2>
-      <p class="muted">{t('editor.conflict_body')}</p>
-      <div class="conflict-actions">
-        <button type="button" class="primary" onclick={keepMine}>{t('editor.conflict_keep_mine')}</button>
-        <button type="button" class="secondary" onclick={loadTheirs}>{t('editor.conflict_load_theirs')}</button>
+        {#if !contentOnly}
+          <label>
+            {t('page.level')}
+            <select bind:value={level}>
+              {#if !slug}<option value={null}>{t('level.inherit')}</option>{/if}
+              {#each levels as n (n)}<option value={n}>{t(`level.${n}`)}</option>{/each}
+            </select>
+          </label>
+        {/if}
+      {/snippet}
+    {#if !contentOnly}
+      <div class="editor-bar editor-meta">
+        <label class="editor-icon">
+          {t('page.icon')}
+          <input form={formId} maxlength="16" placeholder="📘" aria-describedby="icon-hint" bind:value={icon} />
+        </label>
+        <small id="icon-hint" class="editor-icon-hint">{t('page.icon_hint')}</small>
+        <label class="editor-desc">{t('page.description')} <input form={formId} maxlength="200" placeholder={t('page.description_hint')} bind:value={description} /></label>
+        <label class="editor-tags">{t('page.tags')} <input form={formId} placeholder={t('page.tags_hint')} bind:value={tags} /></label>
       </div>
-      <DiffView lines={conflict.diff} />
-    </section>
-  {/if}
-  {#if error}<p class="error banner" role="alert">{error}</p>{/if}
+    {/if}
 
-  {#if mode === 'visual'}
-    <section class="editor-visual" aria-label={t('editor.mode_visual')}>
-      {#await loadVisual() then { default: VisualEditor }}
-        {#key visualKey}
-          <VisualEditor bind:this={visual} {markdown} label={t('editor.mode_visual')} onchange={fromVisual} onfiles={attach} onimage={() => picker?.click()} />
-        {/key}
-      {/await}
-    </section>
-  {/if}
-  <div class="editor-body" class:hidden-mode={mode === 'visual'} bind:this={body}>
-    <section class="editor-source" aria-label={t('editor.source')}>
-      <div class="cm-host" bind:this={host}></div>
-    </section>
-    <!-- Un separador con foco y valor es un control (patrón ARIA "window splitter"), aunque Svelte no lo sepa. -->
-    <!-- svelte-ignore a11y_no_noninteractive_element_interactions, a11y_no_noninteractive_tabindex -->
-    <div
-      class="editor-split"
-      role="separator"
-      aria-orientation="vertical"
-      aria-label={t('editor.split')}
-      aria-valuenow={split}
-      aria-valuemin={20}
-      aria-valuemax={80}
-      tabindex="0"
-      onpointerdown={onSplitDown}
-      onpointermove={onSplitMove}
-      onpointerup={() => (dragging = false)}
-      onkeydown={onSplitKey}
-      ondblclick={() => setSplit(50)}
-    ></div>
-    <!-- Vista previa: HTML saneado por el servidor, igual al del lector. -->
-    <section class="editor-preview" aria-label={t('page.preview')} bind:this={previewPane}>
-      <p class="side-title">{t('page.preview')}</p>
-      <div class="prose" lang={lang} bind:this={preview}>{@html previewHtml}</div>
-    </section>
-  </div>
+    {#if draft?.conflict && draft.page_changes}
+      <section class="conflict" aria-labelledby="rebase-title">
+        <h2 id="rebase-title">{t('editor.rebase_title', { n: String(draft.current_revision) })}</h2>
+        <p class="muted">{t('editor.rebase_body', { n: String(draft.current_revision) })}</p>
+        <DiffView lines={draft.page_changes} />
+      </section>
+    {/if}
+
+    {#if conflict}
+      <section class="conflict" role="alert" aria-labelledby="conflict-title">
+        <h2 id="conflict-title">{t('editor.conflict_title', { name: conflict.updated_by, n: String(conflict.revision) })}</h2>
+        <p class="muted">{t('editor.conflict_body')}</p>
+        <div class="conflict-actions">
+          <button type="button" class="primary" onclick={keepMine}>{t('editor.conflict_keep_mine')}</button>
+          <button type="button" class="secondary" onclick={loadTheirs}>{t('editor.conflict_load_theirs')}</button>
+        </div>
+        <DiffView lines={conflict.diff} />
+      </section>
+    {/if}
+    </MarkdownEditor>
+  {:else if error}<p class="error banner" role="alert">{error}</p>{/if}
 
   <footer class="editor-foot">
     {#if approving}
-      <label>{t('proposals.comment')} <input maxlength="2000" placeholder={t('editor.comment_placeholder')} bind:value={comment} /></label>
+      <label>{t('proposals.comment')} <input form={formId} maxlength="2000" placeholder={t('editor.comment_placeholder')} bind:value={comment} /></label>
     {:else}
       <!-- El área puede exigirlo al cambiar una página que existe (§4.3); crear una no lo pide. -->
       {@const needSummary = area.require_change_summary && !!base && !approving}
       <label>
         {needSummary ? t('page.summary_required') : t('page.summary')}
-        <input maxlength="200" required={needSummary} placeholder={t('editor.summary_placeholder')} bind:value={summary} />
+        <input form={formId} maxlength="200" required={needSummary} placeholder={t('editor.summary_placeholder')} bind:value={summary} />
       </label>
     {/if}
   </footer>
-</form>
+</div>
 
-<!-- Fuera del formulario: nada de aquí adentro lo envía. -->
-<input class="sr-only" type="file" accept="image/*" multiple tabindex="-1" aria-hidden="true" bind:this={picker} onchange={pickImages} />
 <Dialog title={t('picker.title')} bind:open={picking}>
   <FolderPicker {refs} rootLabel={area.name} bind:path {title} exclude={slug} />
   <p class="picker-result">{t('picker.result')} <code>{area.slug}/{path}</code></p>
@@ -833,9 +612,6 @@
     {/each}
   </ul>
 </Dialog>
-<Dialog title={t('files.title')} bind:open={browsing} wide>
-  <FileBrowser {area} onpick={pickFile} />
-</Dialog>
-<Dialog title={t('mdguide.title')} bind:open={guide} wide>
-  <MarkdownGuide oninsert={insert} />
-</Dialog>
+{#if !slug && !proposal}
+  <SealDialog {area} refs={sealedRefs} path={path.trim()} {title} {markdown} bind:open={sealing} before={dropBeforeSeal} onfail={() => (closed = false)} oncreated={onsealed} />
+{/if}
