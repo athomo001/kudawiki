@@ -69,6 +69,7 @@ var templates = map[string]int{
 	"access_review_due":     2, // §21.2.7: de la cuenta, no desactivable
 	"proposal_transferred":  2, // §4.13: la página se trasladó y la propuesta quedó retirada
 	"sealed_transferred":    2, // §4.13: de la cuenta, no desactivable
+	"sealed_inherited":      2, // §8.4: de la cuenta, no desactivable
 	"digest":                1,
 }
 
@@ -79,7 +80,7 @@ var lineTemplates = map[string]bool{
 	"read_request": true, "read_reminder": true, "quiz_assigned": true, "quiz_reminder": true, "quiz_extra_attempts": true, "quiz_failed_out": true,
 	"ownership_received": true, "share_pending": true, "share_approved": true, "share_rejected": true, "shared_received": true, "share_ended": true,
 	"sealed_admin_access": true, "sealed_purged": true, "sealed_reset_approved": true, "access_review_due": true,
-	"proposal_transferred": true, "sealed_transferred": true,
+	"proposal_transferred": true, "sealed_transferred": true, "sealed_inherited": true,
 }
 
 // content es la descripción de un correo: de ella salen el HTML y el texto plano, así nunca

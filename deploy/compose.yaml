@@ -1,6 +1,6 @@
 # Kudawiki en un solo contenedor, con la imagen firmada de ghcr.io. Los valores
 # salen de .env, al lado de este archivo (copia de .env.example; compose lo lee solo). Manual
-# completo: README.md de esta carpeta.
+# completo: https://github.com/athomo001/kudawiki/blob/main/manual/INSTALAR.md
 #   Primera vez:  docker compose pull && docker compose run --rm init   # pide la contraseña
 #   Arrancar:     docker compose up -d
 #   Actualizar:   docker compose pull && docker compose up -d           (respalda antes de migrar)

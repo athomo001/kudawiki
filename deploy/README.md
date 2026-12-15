@@ -1,6 +1,6 @@
 # Carpeta `deploy/`
 
-Los archivos para correr Kudawiki. **El manual está en [INSTALAR.md](../INSTALAR.md).**
+Los archivos para correr Kudawiki. **El manual está en [INSTALAR.md](../manual/INSTALAR.md).**
 
 | Archivo | Qué es |
 | :--- | :--- |

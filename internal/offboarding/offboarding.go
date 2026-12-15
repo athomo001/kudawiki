@@ -9,6 +9,7 @@ import (
 	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"log/slog"
 	"strings"
@@ -39,7 +40,7 @@ type store interface {
 	StartOffboarding(ctx context.Context, o repo.Offboarding) (int64, error)
 	OffboardingOf(ctx context.Context, userID string) (repo.Offboarding, error)
 	DueOffboardings(ctx context.Context, now time.Time) ([]string, error)
-	CompleteOffboarding(ctx context.Context, userID string, receivers map[string]string, at time.Time) (repo.OffboardingResult, error)
+	CompleteOffboarding(ctx context.Context, userID string, receivers map[string]string, at time.Time, carry func(repo.SealedInheritance) error) (repo.OffboardingResult, error)
 	Reactivate(ctx context.Context, userID string) error
 	SetGlobalAdmin(ctx context.Context, userID string, on bool) error
 	AddNotifications(ctx context.Context, wsID string, ns []repo.NewNotification) error
@@ -49,6 +50,7 @@ type store interface {
 
 type files interface {
 	Remove(wsID, id string) error
+	CopyEncrypted(from, to, authorID, id string) error
 }
 
 type Service struct {
@@ -91,6 +93,7 @@ type Plan struct {
 	PersonalPages  int
 	PersonalMedia  int
 	PersonalSealed int
+	InheritSealed  int
 	Drafts         int
 	Proposals      int
 	Grace          time.Duration
@@ -107,7 +110,7 @@ func (s *Service) Plan(ctx context.Context, actorID, userID string) (Plan, error
 	if err != nil {
 		return Plan{}, err
 	}
-	out := Plan{PersonalPages: p.PersonalPages, PersonalMedia: p.PersonalMedia, PersonalSealed: p.PersonalSealed, Drafts: p.Drafts, Proposals: p.Proposals, Grace: s.grace}
+	out := Plan{PersonalPages: p.PersonalPages, PersonalMedia: p.PersonalMedia, PersonalSealed: p.PersonalSealed, InheritSealed: p.InheritSealed, Drafts: p.Drafts, Proposals: p.Proposals, Grace: s.grace}
 	for _, a := range p.Areas {
 		out.Areas = append(out.Areas, defaults(a, actorID))
 	}
@@ -243,7 +246,14 @@ func (s *Service) Start(ctx context.Context, actorID, userID string, chosen map[
 // complete hace la baja y registra cada parte. actorID no recibe aviso de lo que se le pasó a
 // él mismo: lo acaba de pedir.
 func (s *Service) complete(ctx context.Context, u repo.User, to map[string]string, actorID, sys string) (repo.OffboardingResult, error) {
-	res, err := s.store.CompleteOffboarding(ctx, u.ID, to, s.now())
+	res, err := s.store.CompleteOffboarding(ctx, u.ID, to, s.now(), func(i repo.SealedInheritance) error {
+		for _, id := range i.Files {
+			if err := s.files.CopyEncrypted(i.From, i.WsID, i.To, id); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
 	if err != nil {
 		return res, err
 	}
@@ -262,12 +272,21 @@ func (s *Service) complete(ctx context.Context, u repo.User, to map[string]strin
 			s.log.Error("ownership notice failed", "workspace", t.WsID, "err", err)
 		}
 	}
+	for _, i := range res.Inherited {
+		// Sin la ruta, como el resto de la auditoría de los sellados (§6.1).
+		s.audit.Record(ctx, audit.Event{Action: audit.SealedOwnerTransfer, WsID: i.WsID, TargetType: "sealed", TargetID: i.PageID, System: sys,
+			Meta: map[string]any{"from": u.ID, "to": i.To}})
+		p, _ := json.Marshal(map[string]string{"title": i.Slug, "actor": u.FullName, "sealed": i.PageID})
+		if err := s.store.AddNotifications(ctx, i.WsID, []repo.NewNotification{{UserID: i.To, Kind: "sealed_inherited", Category: "account", Payload: string(p), MinRank: 1}}); err != nil {
+			s.log.Error("sealed inheritance notice failed", "sealed", i.PageID, "err", err)
+		}
+	}
 	if res.PersonalWsID != "" {
 		s.audit.Record(ctx, audit.Event{Action: audit.PersonalPurge, WsID: res.PersonalWsID, TargetType: "user", TargetID: u.ID, System: sys,
 			Meta: map[string]any{"pages": res.PersonalPages, "media": len(res.PersonalMedia), "sealed": res.PersonalSealed}})
 	}
 	s.audit.Record(ctx, audit.Event{Action: audit.UserOffboardingComplete, TargetType: "user", TargetID: u.ID, System: sys,
-		Meta: map[string]any{"pages": pages, "sealed": res.Sealed, "quizzes": quizzes, "read_requests": reads, "personal_pages": res.PersonalPages,
+		Meta: map[string]any{"pages": pages, "sealed": res.Sealed, "sealed_inherited": len(res.Inherited), "quizzes": quizzes, "read_requests": reads, "personal_pages": res.PersonalPages,
 			"personal_media": len(res.PersonalMedia), "personal_sealed": res.PersonalSealed, "drafts": res.Drafts, "proposals": res.Proposals}})
 	// Un archivo que no se pudo borrar ya no tiene fila: lo encuentra la salud del contenido (§13.7).
 	for _, f := range append(res.PersonalMedia, res.SealedMedia...) {

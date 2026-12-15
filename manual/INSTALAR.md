@@ -328,7 +328,7 @@ Los datos y las llaves están en los volúmenes y no se tocan al rearmar la imag
 ## Con systemd, sin Docker
 
 Con el binario de [Releases](https://github.com/athomo001/kudawiki/releases)
-(`kudawiki-linux-amd64` o `-arm64`) y la unidad [`deploy/kudawiki.service`](deploy/kudawiki.service),
+(`kudawiki-linux-amd64` o `-arm64`) y la unidad [`deploy/kudawiki.service`](../deploy/kudawiki.service),
 que ya viene endurecida. Como root:
 
 ```sh
@@ -363,4 +363,4 @@ unidad no tiene capacidades.
 
 ---
 
-Para reportar una vulnerabilidad: [SECURITY.md](SECURITY.md).
+Para reportar una vulnerabilidad: [SECURITY.md](../.github/SECURITY.md).

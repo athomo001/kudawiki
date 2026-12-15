@@ -536,7 +536,7 @@ func (s *Service) link(n repo.Notification) string {
 		return area + "/shared/" + p.Share
 	case "proposal_transferred":
 		return area + "/proposals"
-	case "sealed_admin_access", "sealed_reset_approved", "sealed_transferred":
+	case "sealed_admin_access", "sealed_reset_approved", "sealed_transferred", "sealed_inherited":
 		var p payload
 		_ = json.Unmarshal([]byte(n.Payload), &p)
 		return s.baseURL + "/sealed/" + p.Sealed

@@ -273,7 +273,7 @@ func checkInstalled(cfg config.Config) error {
 			"run init and then restore a backup from the panel, with the master.key of that wiki", cfg.DBPath(), cfg.MasterKeyFile)
 	case noKey:
 		return fmt.Errorf("the database %s exists but its master key %s is missing: "+
-			"put your copy of master.key back there, or rebuild it with `kudawiki masterkey combine`; init cannot recreate it (Docker: the steps are in INSTALAR.md, \"Si la wiki no arranca\")",
+			"put your copy of master.key back there, or rebuild it with `kudawiki masterkey combine`; init cannot recreate it (Docker: the steps are in manual/INSTALAR.md, \"Si la wiki no arranca\")",
 			cfg.DBPath(), cfg.MasterKeyFile)
 	case keyErr != nil:
 		return keyErr

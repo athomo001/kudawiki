@@ -1,4 +1,4 @@
-# Kudawiki con systemd, la alternativa a Docker. Cómo instalarla: INSTALAR.md, "Con systemd,
+# Kudawiki con systemd, la alternativa a Docker. Cómo instalarla: manual/INSTALAR.md, "Con systemd,
 # sin Docker". Va en /etc/systemd/system/kudawiki.service.
 [Unit]
 Description=Kudawiki

@@ -24,6 +24,7 @@
     personal_pages: number;
     personal_media: number;
     personal_sealed: number;
+    inherit_sealed: number;
     drafts: number;
     proposals: number;
     grace_days: number;
@@ -96,7 +97,8 @@
       <p>{t(plan.pending ? 'admin.offboard_pending_intro' : 'admin.offboard_intro', { date: formatDate(until, locale()) })}</p>
 
       <h3>{t('admin.offboard_transfer_title')}</h3>
-      {#if !anything}<p class="muted small">{t('admin.offboard_nothing')}</p>{/if}
+      {#if !anything && !plan.inherit_sealed}<p class="muted small">{t('admin.offboard_nothing')}</p>{/if}
+      {#if plan.inherit_sealed}<p class="muted small">{t('admin.offboard_inherit', { n: String(plan.inherit_sealed) })}</p>{/if}
       {#each plan.areas as a (a.id)}
         {#if a.needs_admin}
           <p class="error">

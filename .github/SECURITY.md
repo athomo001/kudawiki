@@ -66,14 +66,14 @@ Algoritmos estándar, de la librería oficial de Go (`golang.org/x/crypto`); nad
 
 `master.key` y `backup.key` nunca van en la base ni en los respaldos. Para restaurar un respaldo en
 otra instalación hace falta la `master.key` de origen
-([cómo](INSTALAR.md#pasar-la-wiki-a-otro-servidor)).
+([cómo](../manual/INSTALAR.md#pasar-la-wiki-a-otro-servidor)).
 
 ## Verificar lo que se descarga
 
 Cada release trae los binarios, el SBOM (`kudawiki-sbom.cdx.json`, CycloneDX), `SHA256SUMS`
 firmado con cosign sin llave (`SHA256SUMS.sigstore.json`) y la imagen firmada en `ghcr.io`, con el
 SBOM adjunto. Cómo comprobar la firma de la imagen está en
-[INSTALAR.md](INSTALAR.md#3-bajar-la-imagen-y-verificar-su-firma).
+[INSTALAR.md](../manual/INSTALAR.md#3-bajar-la-imagen-y-verificar-su-firma).
 
 ## Lo que ya revisa la propia wiki
 

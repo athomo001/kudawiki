@@ -17,7 +17,7 @@
 | `make test` | Compila la UI con pnpm y corre los tests de Go (con `-race`). |
 | `make lint` · `make audit` | gofmt, vet, staticcheck · govulncheck, gosec y `pnpm audit`. |
 | `make e2e` | Playwright con Chrome contra el binario real: flujos y accesibilidad. |
-| `make image` | La imagen con lo que hay en el disco (`ghcr.io/athomo001/kudawiki:dev`). Cómo correrla: [INSTALAR.md](INSTALAR.md#desde-el-código-fuente). |
+| `make image` | La imagen con lo que hay en el disco (`ghcr.io/athomo001/kudawiki:dev`). Cómo correrla: [INSTALAR.md](../manual/INSTALAR.md#desde-el-código-fuente). |
 | `make load` | Prueba de carga con 50 000 páginas. |
 | `sh test/ldap/run.sh` | Pruebas contra Samba AD, OpenLDAP, 389 DS y FreeIPA en contenedores. |
 
@@ -27,7 +27,7 @@ Solo pnpm para la interfaz (nunca `npm` ni `yarn`); el único lockfile es `ui/pn
 
 Los mensajes de commit van en español con el prefijo de
 [Conventional Commits](https://www.conventionalcommits.org/es/). El prefijo decide la versión: cuando
-un push a `main` pasa el CI, [`tag.yml`](.github/workflows/tag.yml) mira los commits desde la última
+un push a `main` pasa el CI, [`tag.yml`](workflows/tag.yml) mira los commits desde la última
 versión y publica la siguiente sola.
 
 | Commit | Versión |

@@ -482,6 +482,9 @@ func (s *Service) Revoke(ctx context.Context, u repo.User, id, userID string) er
 	if !d.IsAuthor {
 		return ErrReadOnly
 	}
+	if userID == d.AuthorID {
+		return ErrInvalid // quien lo heredó lo abre con ese acceso (§8.4): se quedaría afuera
+	}
 	if err := s.store.RevokeSealedGrant(ctx, id, userID); err != nil {
 		return err
 	}

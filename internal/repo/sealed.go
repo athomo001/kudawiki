@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"strconv"
 	"time"
 )
 
@@ -21,6 +22,7 @@ type SealedDoc struct {
 	UpdatedAt                      time.Time
 	Revision                       int
 	IsAuthor                       bool
+	IsMember                       bool   // quien pregunta es del área: sus [[enlaces]] le sirven
 	HasPassword                    bool   // false: lo abre la sesión de su autor (§6.2)
 	Grant                          string // "", read o edit: el acceso dado a esa persona (F7.2)
 }
@@ -52,10 +54,10 @@ type SealedRef struct {
 	Mine             bool // false: se lo compartieron
 }
 
-// sealedVisible: quien pregunta (?1) es el autor y sigue en el área, o tiene un acceso dado, que es
-// por persona y no por área (§8.3.3). Nadie más, tampoco un admin ni el superadmin, sabe que
+// sealedVisible: quien pregunta (?1) es el autor, aunque ya no esté en el área (un sellado es de la
+// persona, §6.1), o tiene un acceso dado, también por persona (§8.3.3). Nadie más, tampoco un admin ni el superadmin, sabe que
 // existe (§3.3, §6.1).
-const sealedVisible = ` ((sp.author_id = ?1 AND m.user_id IS NOT NULL)
+const sealedVisible = ` (sp.author_id = ?1
 	OR EXISTS (SELECT 1 FROM sealed_keys g WHERE g.page_id = sp.id AND g.holder_type = 'user' AND g.holder_user_id = ?1))`
 
 const sealedFrom = ` FROM sealed_pages sp
@@ -69,12 +71,12 @@ func (r *Repo) SealedByID(ctx context.Context, userID, id string) (SealedDoc, er
 	var d SealedDoc
 	err := r.db.Read.QueryRowContext(ctx,
 		`SELECT sp.id, w.id, w.slug, w.name, sp.slug, w.kind = 'personal', sp.author_id, a.full_name, ub.full_name, sp.updated_at,
-		   sp.current_revision, sp.author_id = ?1,
+		   sp.current_revision, sp.author_id = ?1, m.user_id IS NOT NULL,
 		   EXISTS (SELECT 1 FROM sealed_keys k WHERE k.page_id = sp.id AND k.holder_type = 'password'),
 		   COALESCE((SELECT g.permission FROM sealed_keys g WHERE g.page_id = sp.id AND g.holder_type = 'user' AND g.holder_user_id = ?1), '')`+
 			sealedFrom+` WHERE sp.id = ?2 AND`+sealedVisible, userID, id).
 		Scan(&d.ID, &d.WsID, &d.WsSlug, &d.WsName, &d.Slug, &d.Personal, &d.AuthorID, &d.Author, &d.UpdatedBy, &d.UpdatedAt,
-			&d.Revision, &d.IsAuthor, &d.HasPassword, &d.Grant)
+			&d.Revision, &d.IsAuthor, &d.IsMember, &d.HasPassword, &d.Grant)
 	if errors.Is(err, sql.ErrNoRows) {
 		return SealedDoc{}, ErrNotFound
 	}
@@ -275,11 +277,13 @@ type SealedGrant struct {
 	CreatedAt                       time.Time
 }
 
-// SealedGrants son los accesos dados en el sellado, por nombre.
+// SealedGrants son los accesos dados en el sellado, por nombre. Sin el de su autor: quien lo heredó
+// conserva el suyo, que es con el que lo abre (§8.4), y no se lo puede quitar.
 func (r *Repo) SealedGrants(ctx context.Context, pageID string) ([]SealedGrant, error) {
 	rows, err := r.db.Read.QueryContext(ctx,
 		`SELECT u.id, u.full_name, u.email, k.permission, k.created_at FROM sealed_keys k JOIN users u ON u.id = k.holder_user_id
-		 WHERE k.page_id = ? AND k.holder_type = 'user' ORDER BY u.full_name`, pageID)
+		 JOIN sealed_pages s ON s.id = k.page_id
+		 WHERE k.page_id = ? AND k.holder_type = 'user' AND k.holder_user_id <> s.author_id ORDER BY u.full_name`, pageID)
 	if err != nil {
 		return nil, err
 	}
@@ -289,20 +293,90 @@ func (r *Repo) SealedGrants(ctx context.Context, pageID string) ([]SealedGrant, 
 	})
 }
 
-// PutSealedGrant da el acceso o lo reemplaza (otro permiso, o una bóveda nueva).
+// PutSealedGrant da el acceso o cambia su permiso. Cambiarlo conserva la fila: su lugar en el orden
+// en que se compartió decide quién hereda el documento (§8.4).
 func (r *Repo) PutSealedGrant(ctx context.Context, pageID, grantedBy string, k SealedKey) error {
-	tx, err := r.db.Write.BeginTx(ctx, nil)
+	_, err := r.db.Write.ExecContext(ctx,
+		`INSERT INTO sealed_keys (page_id, holder_type, holder_user_id, permission, wrapped_dek, granted_by) VALUES (?, 'user', ?, ?, ?, ?)
+		 ON CONFLICT (page_id, holder_type, IFNULL(holder_user_id, '')) DO UPDATE SET
+		   permission = excluded.permission, wrapped_dek = excluded.wrapped_dek, granted_by = excluded.granted_by`,
+		pageID, k.UserID, k.Permission, k.Wrapped, grantedBy)
+	return err
+}
+
+// sealedHeir es quién recibe el sellado s si su autor se va (§8.4): entre las personas activas con
+// acceso, la primera a la que se le compartió de las que pueden editar; si ninguna puede, la primera
+// de las que leen. NULL si no se compartió con nadie.
+const sealedHeir = `(SELECT k.holder_user_id FROM sealed_keys k JOIN users h ON h.id = k.holder_user_id
+	WHERE k.page_id = s.id AND k.holder_type = 'user' AND h.is_active = 1 AND h.id <> s.author_id
+	ORDER BY k.permission = 'edit' DESC, k.created_at, k.rowid LIMIT 1)`
+
+// SealedInheritance es un sellado que pasó a otra persona en una baja.
+type SealedInheritance struct {
+	PageID, Slug, WsID, To string
+	From                   string   // el área de donde salió, si cambió de lugar
+	Files                  []string // los archivos que hay que llevar de From a WsID
+}
+
+// inheritSealed pasa los sellados compartidos de la persona a quien los hereda, con sus llaves,
+// historia y demás accesos. No hace falta descifrar nada: quien hereda ya tiene su DEK envuelta, o
+// lo abre su sesión. Los del espacio personal, que se borra, y los de un área de la que quien hereda
+// no es, pasan al espacio personal de quien hereda.
+func inheritSealed(ctx context.Context, tx *sql.Tx, userID string) ([]SealedInheritance, error) {
+	rows, err := tx.QueryContext(ctx, `SELECT id, slug, workspace_id, heir,
+		  kind = 'area' AND EXISTS (SELECT 1 FROM workspace_members m WHERE m.workspace_id = t.workspace_id AND m.user_id = t.heir)
+		FROM (SELECT s.id, s.slug, s.workspace_id, w.kind, `+sealedHeir+` AS heir
+		  FROM sealed_pages s JOIN workspaces w ON w.id = s.workspace_id WHERE s.author_id = ?) t
+		WHERE heir IS NOT NULL ORDER BY id`, userID)
 	if err != nil {
-		return err
+		return nil, err
 	}
-	defer tx.Rollback()
-	if _, err := tx.ExecContext(ctx, `DELETE FROM sealed_keys WHERE page_id = ? AND holder_type = 'user' AND holder_user_id = ?`, pageID, k.UserID); err != nil {
-		return err
+	type found struct {
+		SealedInheritance
+		stays bool
 	}
-	if err := insertSealedKey(ctx, tx, pageID, grantedBy, k); err != nil {
-		return err
+	list, err := collect(rows, func(row scanner) (found, error) {
+		var f found
+		return f, row.Scan(&f.PageID, &f.Slug, &f.WsID, &f.To, &f.stays)
+	})
+	if err != nil {
+		return nil, err
 	}
-	return tx.Commit()
+	out := make([]SealedInheritance, 0, len(list))
+	for _, f := range list {
+		i := f.SealedInheritance
+		if !f.stays {
+			i.From = i.WsID
+			if i.WsID, err = ensurePersonal(ctx, tx, i.To); err != nil {
+				return nil, err
+			}
+			if i.Files, err = returningIDs(ctx, tx, `SELECT id FROM sealed_media WHERE page_id = ?`, i.PageID); err != nil {
+				return nil, err
+			}
+		}
+		// La ruta es única por persona y área: si quien hereda ya la usa, se le agrega un número.
+		base := i.Slug
+		for n := 2; ; n++ {
+			var taken bool
+			if err := tx.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM sealed_pages WHERE workspace_id = ? AND author_id = ? AND slug = ?)`,
+				i.WsID, i.To, i.Slug).Scan(&taken); err != nil {
+				return nil, err
+			}
+			if !taken {
+				break
+			}
+			i.Slug = base + "-" + strconv.Itoa(n)
+		}
+		if _, err := tx.ExecContext(ctx, `UPDATE sealed_pages SET author_id = ?, workspace_id = ?, slug = ? WHERE id = ?`,
+			i.To, i.WsID, i.Slug, i.PageID); err != nil {
+			return nil, err
+		}
+		if _, err := tx.ExecContext(ctx, `UPDATE sealed_keys SET permission = 'edit' WHERE page_id = ? AND holder_user_id = ?`, i.PageID, i.To); err != nil {
+			return nil, err
+		}
+		out = append(out, i)
+	}
+	return out, nil
 }
 
 // RevokeSealedGrant borra la DEK envuelta de esa persona; ErrNotFound si no tenía acceso.
@@ -332,7 +406,7 @@ type MySealed struct {
 	UpdatedAt                time.Time
 }
 
-// MySealedDocs son los sellados que la persona escribió (en áreas donde sigue) y los que le
+// MySealedDocs son los sellados de la persona, también los de áreas donde ya no está, y los que le
 // compartieron.
 func (r *Repo) MySealedDocs(ctx context.Context, userID string) ([]MySealed, error) {
 	rows, err := r.db.Read.QueryContext(ctx,
@@ -340,8 +414,7 @@ func (r *Repo) MySealedDocs(ctx context.Context, userID string) ([]MySealed, err
 		   CASE WHEN sp.author_id = ?1 THEN 'author' ELSE g.permission END, sp.updated_at
 		 FROM sealed_pages sp JOIN workspaces w ON w.id = sp.workspace_id JOIN users a ON a.id = sp.author_id
 		 LEFT JOIN sealed_keys g ON g.page_id = sp.id AND g.holder_type = 'user' AND g.holder_user_id = ?1
-		 WHERE (sp.author_id = ?1 AND EXISTS (SELECT 1 FROM workspace_members m WHERE m.workspace_id = sp.workspace_id AND m.user_id = ?1))
-		    OR g.page_id IS NOT NULL
+		 WHERE sp.author_id = ?1 OR g.page_id IS NOT NULL
 		 ORDER BY sp.updated_at DESC`, userID)
 	if err != nil {
 		return nil, err

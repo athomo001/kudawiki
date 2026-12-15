@@ -311,7 +311,8 @@ export type NotificationKind =
   | 'sealed_reset_approved'
   | 'access_review_due'
   | 'proposal_transferred'
-  | 'sealed_transferred';
+  | 'sealed_transferred'
+  | 'sealed_inherited';
 export type Notification = {
   id: string;
   kind: NotificationKind;
@@ -351,7 +352,7 @@ export function notificationHref(n: Notification): string {
   if (n.kind === 'share_pending' || n.kind === 'share_ended') return `${area}/shares`;
   if (n.kind === 'access_review_due') return `${area}/access-review`;
   if (n.kind === 'shared_received') return `${area}/shared/${n.share}`;
-  if (n.kind === 'sealed_admin_access' || n.kind === 'sealed_reset_approved' || n.kind === 'sealed_transferred') return `/sealed/${n.sealed}`;
+  if (n.kind === 'sealed_admin_access' || n.kind === 'sealed_reset_approved' || n.kind === 'sealed_transferred' || n.kind === 'sealed_inherited') return `/sealed/${n.sealed}`;
   return n.page ? `${area}/p/${n.page}` : area;
 }
 export type RevisionMeta = {

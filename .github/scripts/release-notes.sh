@@ -22,7 +22,7 @@ echo
 echo "## Antes de actualizar"
 echo
 if [[ -z $prev ]]; then
-  echo "- Instalación nueva: [INSTALAR.md](https://github.com/$repo/blob/$tag/INSTALAR.md)."
+  echo "- Instalación nueva: [INSTALAR.md](https://github.com/$repo/blob/$tag/manual/INSTALAR.md)."
 else
   added=$(git diff --name-only --diff-filter=A "$prev" "$tag" -- internal/database/migrations)
   if [[ -n $added ]]; then
@@ -37,7 +37,7 @@ else
     echo "- **Versión mayor**: actualizar primero a la última ${prev_major#v}.x y desde ahí a esta."
   fi
 fi
-echo "- Avisos de seguridad y si hay que reindexar la búsqueda: [CHANGELOG.md](https://github.com/$repo/blob/$tag/CHANGELOG.md)."
+echo "- Avisos de seguridad y si hay que reindexar la búsqueda: [CHANGELOG.md](https://github.com/$repo/blob/$tag/manual/CHANGELOG.md)."
 if [[ -f dist/IMAGE ]]; then
   echo
   echo "## Imagen"
@@ -46,5 +46,5 @@ if [[ -f dist/IMAGE ]]; then
   cat dist/IMAGE
   echo '```'
   echo
-  echo "Cómo verificar su firma y actualizar: [INSTALAR.md](https://github.com/$repo/blob/$tag/INSTALAR.md#3-bajar-la-imagen-y-verificar-su-firma)."
+  echo "Cómo verificar su firma y actualizar: [INSTALAR.md](https://github.com/$repo/blob/$tag/manual/INSTALAR.md#3-bajar-la-imagen-y-verificar-su-firma)."
 fi

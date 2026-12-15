@@ -203,15 +203,133 @@ func TestSealedOffboarding(t *testing.T) {
 		t.Errorf("sealed files left: %v", encs)
 	}
 
-	// Un autor que sale del área deja de verlo, como cualquier otra persona sin membresía (§3.3).
+	// Un sellado es de la persona: quien sale del área lo sigue viendo y administrando (§6.1).
 	members := "/api/admin/workspaces/" + wsID(t, f, "ti") + "/members"
 	f.expect(t, "super", "POST", members, `{"email":"viewerTI@empresa.cl","role":"editor"}`, http.StatusNoContent)
 	f.expect(t, "viewerTI", "POST", "/api/w/ti/sealed", `{"slug":"de-viewer","title":"x","markdown":"x","password":"`+pass+`"}`, http.StatusCreated)
 	var mine string
 	f.db.Read.QueryRow(`SELECT id FROM sealed_pages WHERE slug = 'de-viewer'`).Scan(&mine)
 	f.expect(t, "super", "DELETE", members+"/"+f.users["viewerTI"], "", http.StatusNoContent)
-	f.expect(t, "viewerTI", "GET", "/api/sealed/"+mine, "", http.StatusNotFound)
+	f.expect(t, "viewerTI", "GET", "/api/w/ti/sealed", "", http.StatusNotFound)
+	if got := f.expect(t, "viewerTI", "GET", "/api/me/sealed", "", http.StatusOK); !strings.Contains(got, mine) {
+		t.Errorf("my sealed after leaving the area: %s", got)
+	}
+	f.expect(t, "viewerTI", "POST", "/api/sealed/"+mine+"/unlock", `{"password":"`+pass+`"}`, http.StatusNoContent)
+	f.expect(t, "viewerTI", "PUT", "/api/sealed/"+mine, `{"title":"x","markdown":"[[inicio]]","base_revision":1}`, http.StatusOK)
+	if got := f.expect(t, "viewerTI", "GET", "/api/sealed/"+mine, "", http.StatusOK); strings.Contains(got, "/w/ti/p/") {
+		t.Errorf("links to an area the author left: %s", got)
+	}
 	f.expect(t, "adminTI", "GET", "/api/sealed/"+mine, "", http.StatusNotFound)
+	f.expect(t, "viewerTI", "DELETE", "/api/sealed/"+mine, `{"confirm":"BORRAR"}`, http.StatusNoContent)
+}
+
+// TestSealedInheritance es la excepción de §8.4: en una baja, un sellado compartido pasa a la primera
+// persona activa con acceso que lo pueda editar o, si ninguna puede, a la primera que lo lee. Los
+// demás conservan su acceso y lo que no se compartió se borra.
+func TestSealedInheritance(t *testing.T) {
+	f := newFixture(t)
+	const pass, vault = "una clave bien larga", "mi clave de bóveda"
+	for _, who := range []string{"viewerTI", "adminTI", "adminFin"} {
+		f.reauth(t, who)
+		f.expect(t, who, "POST", "/api/me/vault", `{"vault_key":"`+vault+`"}`, http.StatusOK)
+	}
+	create := func(who, ws, slug, how string) string {
+		t.Helper()
+		var out struct{ ID string }
+		json.Unmarshal([]byte(f.expect(t, who, "POST", "/api/w/"+ws+"/sealed",
+			`{"slug":"`+slug+`","title":"kwsellado","markdown":"kwsellado `+slug+`",`+how+`}`, http.StatusCreated)), &out)
+		return out.ID
+	}
+	const withPass, bySession = `"password":"` + pass + `"`, `"session":true`
+	share := func(id, who, perm string) {
+		t.Helper()
+		f.expect(t, "editorTI", "POST", "/api/sealed/"+id+"/grants", `{"email":"`+who+`@empresa.cl","permission":"`+perm+`"}`, http.StatusNoContent)
+	}
+	mySpace := f.personalSlug(t, "editorTI")
+
+	// Manda quien puede editar, aunque se le haya compartido después; entre ellos, el primero.
+	edits := create("editorTI", "ti", "edita", withPass)
+	share(edits, "viewerTI", "read")
+	share(edits, "adminTI", "edit")
+	share(edits, "adminFin", "edit")
+	// Nadie edita: el primero que lee. Cambiar un permiso y volver atrás no pierde el lugar.
+	reads := create("editorTI", "ti", "lee", withPass)
+	share(reads, "viewerTI", "read")
+	share(reads, "adminFin", "read")
+	share(reads, "viewerTI", "edit")
+	share(reads, "viewerTI", "read")
+	// De un área de la que quien hereda no es: a su espacio personal, con sus archivos.
+	foreign := create("editorTI", "ti", "ajeno", bySession)
+	att := f.attach(t, "editorTI", "/api/sealed/"+foreign, "a.txt", []byte("hola"))
+	share(foreign, "adminFin", "read")
+	// Del espacio personal, que se borra, con una ruta que quien hereda ya usa.
+	personal := create("editorTI", mySpace, "mio", withPass)
+	share(personal, "adminFin", "read")
+	create("adminFin", f.personalSlug(t, "adminFin"), "mio", bySession)
+	// Sin compartir: se borra.
+	alone := create("editorTI", "ti", "solo", withPass)
+	f.attach(t, "editorTI", "/api/sealed/"+alone, "b.txt", []byte("chao"))
+
+	plan := "/api/admin/users/" + f.users["editorTI"] + "/offboarding"
+	f.reauth(t, "super")
+	if got := f.expect(t, "super", "GET", plan, "", http.StatusOK); !strings.Contains(got, `"inherit_sealed":4`) ||
+		!strings.Contains(got, `"sealed":1`) || !strings.Contains(got, `"personal_sealed":0`) {
+		t.Fatalf("plan: %s", got)
+	}
+	if got := f.expect(t, "super", "POST", plan, `{"now":true}`, http.StatusOK); !strings.Contains(got, `"inherited_sealed":4`) || !strings.Contains(got, `"sealed":1`) {
+		t.Fatalf("offboarding: %s", got)
+	}
+
+	owner := func(id string) (who, kind, slug string) {
+		var author string
+		f.db.Read.QueryRow(`SELECT s.author_id, w.kind, s.slug FROM sealed_pages s JOIN workspaces w ON w.id = s.workspace_id WHERE s.id = ?`, id).
+			Scan(&author, &kind, &slug)
+		for name, u := range f.users {
+			if u == author {
+				who = name
+			}
+		}
+		return who, kind, slug
+	}
+	for _, c := range []struct{ id, who, kind, slug string }{
+		{edits, "adminTI", "area", "edita"}, {reads, "viewerTI", "area", "lee"},
+		{foreign, "adminFin", "personal", "ajeno"}, {personal, "adminFin", "personal", "mio-2"}, {alone, "", "", ""},
+	} {
+		if who, kind, slug := owner(c.id); who != c.who || kind != c.kind || slug != c.slug {
+			t.Errorf("%s: owner %q in %q as %q, want %q in %q as %q", c.slug, who, kind, slug, c.who, c.kind, c.slug)
+		}
+	}
+
+	// El nuevo dueño, que solo leía, abre con su bóveda, edita y administra; los demás siguen leyendo.
+	doc := "/api/sealed/" + reads
+	f.expect(t, "viewerTI", "POST", doc+"/unlock", `{"vault_key":"`+vault+`"}`, http.StatusNoContent)
+	f.expect(t, "viewerTI", "PUT", doc, `{"title":"x","markdown":"kwsellado nuevo","base_revision":1}`, http.StatusOK)
+	if got := f.expect(t, "viewerTI", "GET", doc+"/grants", "", http.StatusOK); strings.Contains(got, f.users["viewerTI"]) || !strings.Contains(got, f.users["adminFin"]) {
+		t.Errorf("grants of the new owner: %s", got)
+	}
+	f.expect(t, "viewerTI", "DELETE", doc+"/grants/"+f.users["viewerTI"], "", http.StatusUnprocessableEntity)
+	f.expect(t, "adminFin", "POST", doc+"/unlock", `{"vault_key":"`+vault+`"}`, http.StatusNoContent)
+	if got := f.expect(t, "adminFin", "GET", doc, "", http.StatusOK); !strings.Contains(got, "kwsellado nuevo") || !strings.Contains(got, `"can_edit":false`) {
+		t.Errorf("the others after the inheritance: %s", got)
+	}
+	f.expect(t, "super", "GET", doc, "", http.StatusNotFound)
+
+	// El que abría con la sesión del autor lo abre la de quien lo heredó, y su archivo viajó con él.
+	if got := f.expect(t, "adminFin", "GET", "/api/sealed/"+foreign, "", http.StatusOK); !strings.Contains(got, "kwsellado ajeno") {
+		t.Errorf("inherited by session: %s", got)
+	}
+	if got := f.expect(t, "adminFin", "GET", att.URL, "", http.StatusOK); got != "hola" {
+		t.Errorf("inherited file: %q", got)
+	}
+	if encs := f.encFiles(t); len(encs) != 1 || !strings.Contains(encs[0], f.users["adminFin"]) {
+		t.Errorf("sealed files: %v", encs)
+	}
+	if got := f.expect(t, "adminFin", "GET", "/api/me/notifications", "", http.StatusOK); strings.Count(got, "sealed_inherited") != 2 || !strings.Contains(got, foreign) {
+		t.Errorf("notices: %s", got)
+	}
+	if n := f.count(t, `SELECT COUNT(*) FROM audit_log WHERE action = 'sealed.owner_transfer'`); n != 4 {
+		t.Errorf("%d transfers in the audit log, want 4", n)
+	}
 }
 
 // TestSealedGrants son la bóveda y los accesos de §6.1–§6.3: solo el autor los

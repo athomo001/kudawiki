@@ -7,11 +7,13 @@
 
 # Kudawiki
 
+**Español** · [English](README.en.md)
+
 **La wiki del trabajo.**
 
 <a href="https://github.com/sponsors/athomo001"><img src="https://img.shields.io/badge/Sponsor-GitHub%20Sponsors-ea4aaa?style=for-the-badge&logo=githubsponsors&logoColor=white" alt="Sponsor en GitHub Sponsors" /></a>
 
-[Cómo se ve](#cómo-se-ve) · [Qué se cifra](#qué-se-cifra) · [Configuración](#configuración) · [Instalar](INSTALAR.md) · [Seguridad y cifrado](SECURITY.md) · [Cambios](CHANGELOG.md) · [Releases](https://github.com/athomo001/kudawiki/releases) · [Licencia](LICENSE)
+[Cómo se ve](#cómo-se-ve) · [Qué se cifra](#qué-se-cifra) · [Configuración](#configuración) · [Instalar](manual/INSTALAR.md) · [Seguridad y cifrado](.github/SECURITY.md) · [Preguntas frecuentes](manual/FAQ.md) · [Cambios](manual/CHANGELOG.md) · [Releases](https://github.com/athomo001/kudawiki/releases) · [Licencia](LICENSE) · [FAQ](manual/FAQ.md)
 
 </div>
 
@@ -86,6 +88,7 @@ Para lo que no debe ver nadie más: claves, contratos, notas delicadas. **Ni los
   | **Si se olvida la contraseña** | **Se pierde para siempre**: nadie la recupera, solo queda borrarlo | No aplica |
 
 - **Se comparten solo si el autor quiere**, persona por persona; cada una los abre con su bóveda personal. Llevan marca de agua.
+- **Son de la persona, no del área.** Cambiar de área no le quita los suyos a nadie. Si alguien deja la wiki, cada sellado que compartió pasa a la primera persona con acceso que lo pueda editar (o leer, si nadie edita) y las demás lo siguen abriendo; los que no compartió se borran. [Más detalle](manual/FAQ.md#qué-pasa-con-mis-sellados-si-me-voy-de-la-empresa).
 
 **Cómo se hace:** en el menú del área, *Sellados → Sellar documento*. O, al escribir una página nueva, el botón *Sellar documento* del editor: la dirección pasa de `área/ruta` a `área / Sellados / ruta`. Se escribe en el mismo editor que las páginas, con vista previa, y al apretar *Sellar* un diálogo pide la ruta y cómo se abre. Las imágenes puestas en *Sellados → Sellar documento* se guardan cifradas. Las que se pegaron en una página nueva antes de sellarla ya están en el área, sin cifrar: el diálogo lo avisa.
 
@@ -119,7 +122,7 @@ Qué más se cifra y qué no: [Qué se cifra](#qué-se-cifra).
 
 - **Dos llaves, ninguna en la base ni en los respaldos:** `master.key` (la wiki) y `backup.key` (las copias externas). Hay que guardar una copia de cada una fuera del servidor.
 - **Para proteger también las páginas normales**, cifrar el disco del servidor.
-- Se usan XChaCha20-Poly1305, Argon2id y X25519, de la librería oficial de Go. El detalle está en [SECURITY.md](SECURITY.md#qué-se-cifra).
+- Se usan XChaCha20-Poly1305, Argon2id y X25519, de la librería oficial de Go. El detalle está en [SECURITY.md](.github/SECURITY.md#qué-se-cifra).
 
 ## Configuración
 
@@ -148,7 +151,7 @@ También se configuran ahí el correo (SMTP), las plantillas, las personas y las
 | `KUDAWIKI_METRICS_ALLOW_CIDRS` | Redes que pueden leer `/metrics` | Nadie |
 | `KUDAWIKI_TIME_NTP_SERVER` | Servidor NTP con que *Salud* compara el reloj | No se compara |
 
-Lo que se fija en el servidor manda sobre el panel, que lo muestra bloqueado. Los pasos con proxy y con TLS están en [INSTALAR.md](INSTALAR.md).
+Lo que se fija en el servidor manda sobre el panel, que lo muestra bloqueado. Los pasos con proxy y con TLS están en [INSTALAR.md](manual/INSTALAR.md).
 
 ## Instalar
 
@@ -172,7 +175,7 @@ Los comandos `docker compose` se corren siempre en la carpeta donde está `compo
 3. Para usarla en red, publicarla con TLS detrás de un proxy.
 
 Todo eso, más Windows, el puerto ocupado, instalar desde el código fuente, actualizar y volver
-atrás, está en **[INSTALAR.md](INSTALAR.md)**.
+atrás, está en **[INSTALAR.md](manual/INSTALAR.md)**.
 
 ## Uso diario
 
@@ -188,7 +191,7 @@ docker compose exec kudawiki /kudawiki                                  # lista 
 
 **No borrar los volúmenes** `kudawiki_data` y `kudawiki_keys` (`down -v`, o *Volumes* en Docker
 Desktop): ahí están la base, los respaldos locales y la llave maestra. Si la wiki no arranca,
-[`INSTALAR.md`](INSTALAR.md#si-la-wiki-no-arranca) explica cada mensaje.
+[`INSTALAR.md`](manual/INSTALAR.md#si-la-wiki-no-arranca) explica cada mensaje.
 
 **Actualizar** (en la carpeta del `compose.yaml`; la wiki respalda la base antes de migrar):
 
@@ -200,11 +203,12 @@ docker compose pull && docker compose up -d
 
 | Para | Dónde |
 | :--- | :--- |
-| Instalar, publicar con TLS, actualizar, respaldos, pasar la wiki a otro servidor | [INSTALAR.md](INSTALAR.md) |
-| Qué se cifra y cómo, reportar una vulnerabilidad, verificar las descargas | [SECURITY.md](SECURITY.md) |
-| Qué trae cada versión | [CHANGELOG.md](CHANGELOG.md) y [Releases](https://github.com/athomo001/kudawiki/releases) |
-| Qué viene | [FASES.md](FASES.md) |
-| Desarrollar: stack, comandos, commits y versiones | [CONTRIBUTING.md](CONTRIBUTING.md) |
+| Dudas comunes: sellados, bajas, llaves, respaldos, la wiki no arranca | [FAQ](manual/FAQ.md) |
+| Instalar, publicar con TLS, actualizar, respaldos, pasar la wiki a otro servidor | [INSTALAR.md](manual/INSTALAR.md) |
+| Qué se cifra y cómo, reportar una vulnerabilidad, verificar las descargas | [SECURITY.md](.github/SECURITY.md) |
+| Qué trae cada versión | [CHANGELOG.md](manual/CHANGELOG.md) y [Releases](https://github.com/athomo001/kudawiki/releases) |
+| Qué viene | [FASES.md](manual/FASES.md) |
+| Desarrollar: stack, comandos, commits y versiones | [CONTRIBUTING.md](.github/CONTRIBUTING.md) |
 
 ## El nombre
 

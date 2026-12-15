@@ -30,7 +30,7 @@ func (a api) offboardingPlan(w http.ResponseWriter, r *http.Request) {
 			"quizzes": x.Quizzes, "read_requests": x.ReadRequests, "admins": admins, "receiver": x.Receiver,
 			"to_you": x.ToActor, "needs_admin": x.NeedsAdmin}
 	}
-	out := map[string]any{"areas": areas, "personal_pages": p.PersonalPages, "personal_media": p.PersonalMedia, "personal_sealed": p.PersonalSealed,
+	out := map[string]any{"areas": areas, "personal_pages": p.PersonalPages, "personal_media": p.PersonalMedia, "personal_sealed": p.PersonalSealed, "inherit_sealed": p.InheritSealed,
 		"drafts": p.Drafts, "proposals": p.Proposals, "grace_days": int(p.Grace / (24 * time.Hour))}
 	if p.Pending != nil {
 		out["pending"] = map[string]any{"until": p.Pending.Until, "receivers": p.Pending.Receivers}
@@ -62,5 +62,5 @@ func (a api) startOffboarding(w http.ResponseWriter, r *http.Request) {
 		pages, quizzes, reads = pages+len(t.PageIDs), quizzes+t.Quizzes, reads+t.ReadRequests
 	}
 	a.json(w, http.StatusOK, map[string]any{"status": "completed", "pages": pages, "sealed": o.Result.Sealed, "quizzes": quizzes, "read_requests": reads,
-		"personal_pages": o.Result.PersonalPages, "personal_sealed": o.Result.PersonalSealed, "drafts": o.Result.Drafts, "proposals": o.Result.Proposals})
+		"personal_pages": o.Result.PersonalPages, "personal_sealed": o.Result.PersonalSealed, "inherited_sealed": len(o.Result.Inherited), "drafts": o.Result.Drafts, "proposals": o.Result.Proposals})
 }

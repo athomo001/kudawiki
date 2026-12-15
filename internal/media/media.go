@@ -325,6 +325,22 @@ func (s *Service) ReadEncrypted(wsID, id string) ([]byte, error) {
 	return os.ReadFile(s.encPath(wsID, id))
 }
 
+// CopyEncrypted deja el archivo de un sellado también en la carpeta de authorID en el área to: el
+// original lo borra quien llama, cuando la base ya apunta al nuevo. Reemplaza el resto de una copia
+// cortada. Uno que ya faltaba no frena a quien lo mueve: doctor lo muestra (§13.7).
+func (s *Service) CopyEncrypted(from, to, authorID, id string) error {
+	data, err := s.ReadEncrypted(from, id)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	} else if err != nil {
+		return err
+	}
+	if err := os.Remove(filepath.Join(s.dir, "ws_"+to, "sealed", authorID, id+".enc")); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	return s.PutEncrypted(to, authorID, id, data)
+}
+
 // looksLikeMarkup atrapa SVG y HTML que el sniffing toma por texto plano (sin <?xml ni
 // doctype): por el riesgo de XSS no entran ni como texto (SPEC §4.4).
 func looksLikeMarkup(head []byte) bool {

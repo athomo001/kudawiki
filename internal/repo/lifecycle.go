@@ -127,13 +127,14 @@ func (r *Repo) MembershipAliases(ctx context.Context, userID string) (map[string
 	return out, err
 }
 
-// ForeignSealedHolders son las personas de fuera del área con acceso a alguno de sus sellados:
+// ForeignSealedHolders son las personas de fuera del área con un sellado ahí, suyo o compartido:
 // antes de borrarla se les avisa (§3.5), porque lo pierden sin ser parte del área.
 func (r *Repo) ForeignSealedHolders(ctx context.Context, wsID string) ([]User, error) {
 	rows, err := r.db.Read.QueryContext(ctx, `SELECT `+userColumns+` FROM users WHERE is_active = 1 AND id IN (
 		SELECT k.holder_user_id FROM sealed_keys k JOIN sealed_pages s ON s.id = k.page_id
 		WHERE s.workspace_id = ?1 AND k.holder_type = 'user'
-		  AND NOT EXISTS (SELECT 1 FROM workspace_members m WHERE m.workspace_id = ?1 AND m.user_id = k.holder_user_id))
+		UNION SELECT author_id FROM sealed_pages WHERE workspace_id = ?1)
+		AND id NOT IN (SELECT user_id FROM workspace_members WHERE workspace_id = ?1)
 		ORDER BY full_name`, wsID)
 	if err != nil {
 		return nil, err

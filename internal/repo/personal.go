@@ -20,7 +20,7 @@ func PersonalSlug(userID string) string { return "~" + strings.ToLower(userID) }
 
 // EnsurePersonal devuelve el espacio personal de la persona y lo crea si todavía no existe, con
 // una copia de las plantillas globales como cualquier área (§4.9). Dos pedidos a la vez no crean
-// dos: el índice único por dueño hace perder al segundo, que lee el del primero.
+// dos: la conexión de escritura es una sola y el segundo, al mirar de nuevo, ve el del primero.
 func (r *Repo) EnsurePersonal(ctx context.Context, userID string) (Workspace, error) {
 	w, err := r.personalOf(ctx, userID)
 	if !errors.Is(err, ErrNotFound) {
@@ -31,24 +31,31 @@ func (r *Repo) EnsurePersonal(ctx context.Context, userID string) (Workspace, er
 		return Workspace{}, err
 	}
 	defer tx.Rollback()
-	id := ulid.Make().String()
-	if _, err := tx.ExecContext(ctx, `INSERT INTO workspaces (id, slug, name, kind, owner_user_id) VALUES (?, ?, '', 'personal', ?)`,
-		id, PersonalSlug(userID), userID); err != nil {
-		if errors.Is(conflict(err), ErrConflict) {
-			return r.personalOf(ctx, userID)
-		}
-		return Workspace{}, err
-	}
-	if _, err := tx.ExecContext(ctx, `INSERT INTO workspace_members (workspace_id, user_id, role, manual_role) VALUES (?, ?, 'admin', 'admin')`, id, userID); err != nil {
-		return Workspace{}, err
-	}
-	if err := copyGlobalTemplates(ctx, tx, id); err != nil {
+	if _, err := ensurePersonal(ctx, tx, userID); err != nil {
 		return Workspace{}, err
 	}
 	if err := tx.Commit(); err != nil {
 		return Workspace{}, err
 	}
 	return r.personalOf(ctx, userID)
+}
+
+// ensurePersonal es EnsurePersonal dentro de una transacción ya abierta; devuelve el id.
+func ensurePersonal(ctx context.Context, tx *sql.Tx, userID string) (string, error) {
+	var id string
+	err := tx.QueryRowContext(ctx, `SELECT id FROM workspaces WHERE kind = 'personal' AND owner_user_id = ?`, userID).Scan(&id)
+	if !errors.Is(err, sql.ErrNoRows) {
+		return id, err
+	}
+	id = ulid.Make().String()
+	if _, err := tx.ExecContext(ctx, `INSERT INTO workspaces (id, slug, name, kind, owner_user_id) VALUES (?, ?, '', 'personal', ?)`,
+		id, PersonalSlug(userID), userID); err != nil {
+		return "", err
+	}
+	if _, err := tx.ExecContext(ctx, `INSERT INTO workspace_members (workspace_id, user_id, role, manual_role) VALUES (?, ?, 'admin', 'admin')`, id, userID); err != nil {
+		return "", err
+	}
+	return id, copyGlobalTemplates(ctx, tx, id)
 }
 
 func (r *Repo) personalOf(ctx context.Context, userID string) (Workspace, error) {

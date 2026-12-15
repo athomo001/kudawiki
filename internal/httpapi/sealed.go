@@ -123,9 +123,9 @@ func (a api) sealedDoc(w http.ResponseWriter, r *http.Request) {
 	a.json(w, http.StatusOK, out)
 }
 
-// sealedOptions: quien lo recibió puede no ser del área, y sus [[enlaces]] van como texto.
+// sealedOptions: quien lo abre puede no ser del área, y sus [[enlaces]] van como texto.
 func sealedOptions(d repo.SealedDoc) wiki.Options {
-	if d.IsAuthor {
+	if d.IsAuthor && d.IsMember {
 		return wiki.Options{Base: "/w/" + d.WsSlug}
 	}
 	return wiki.Options{LinksAsText: true}

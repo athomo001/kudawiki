@@ -21,7 +21,7 @@ type OffboardingArea struct {
 	WsID, Slug, Name string
 	Role             string // "" si ya no es miembro pero algo suyo quedó ahí
 	Pages            int    // de las que es dueña, también las de la papelera
-	Sealed           int    // sellados de los que es autora: se borran (§8.4)
+	Sealed           int    // sus sellados sin compartir: se borran (§8.4)
 	Quizzes          int
 	ReadRequests     int
 	Admins           []AreaAdmin
@@ -33,6 +33,7 @@ type OffboardingPlan struct {
 	PersonalPages  int
 	PersonalMedia  int
 	PersonalSealed int
+	InheritSealed  int // los compartidos, de las áreas y del espacio personal: pasan a otra persona (§8.4)
 	Drafts         int // autoguardados en las áreas; los del espacio personal se van con él
 	Proposals      int // devueltas o retiradas: contenido que nunca se publicó
 }
@@ -50,7 +51,7 @@ func (r *Repo) OffboardingPlan(ctx context.Context, userID string) (OffboardingP
 	rows, err := r.db.Read.QueryContext(ctx,
 		`SELECT w.id, w.slug, w.name, COALESCE(m.role, ''),
 		   (SELECT COUNT(*) FROM pages WHERE workspace_id = w.id AND owner_id = ?1),
-		   (SELECT COUNT(*) FROM sealed_pages WHERE workspace_id = w.id AND author_id = ?1),
+		   (SELECT COUNT(*) FROM sealed_pages s WHERE s.workspace_id = w.id AND s.author_id = ?1 AND `+sealedHeir+` IS NULL),
 		   (SELECT COUNT(*) FROM quizzes WHERE workspace_id = w.id AND created_by = ?1),
 		   (SELECT COUNT(*) FROM read_requests WHERE workspace_id = w.id AND created_by = ?1)
 		 FROM workspaces w LEFT JOIN workspace_members m ON m.workspace_id = w.id AND m.user_id = ?1
@@ -78,10 +79,11 @@ func (r *Repo) OffboardingPlan(ctx context.Context, userID string) (OffboardingP
 	err = r.db.Read.QueryRowContext(ctx,
 		`SELECT (SELECT COUNT(*) FROM pages p JOIN workspaces w ON w.id = p.workspace_id WHERE w.kind = 'personal' AND w.owner_user_id = ?1),
 		   (SELECT COUNT(*) FROM media_assets a JOIN workspaces w ON w.id = a.workspace_id WHERE w.kind = 'personal' AND w.owner_user_id = ?1),
-		   (SELECT COUNT(*) FROM sealed_pages s JOIN workspaces w ON w.id = s.workspace_id WHERE w.kind = 'personal' AND w.owner_user_id = ?1),
+		   (SELECT COUNT(*) FROM sealed_pages s JOIN workspaces w ON w.id = s.workspace_id WHERE w.kind = 'personal' AND w.owner_user_id = ?1 AND `+sealedHeir+` IS NULL),
+		   (SELECT COUNT(*) FROM sealed_pages s WHERE s.author_id = ?1 AND `+sealedHeir+` IS NOT NULL),
 		   (SELECT COUNT(*) FROM page_drafts d JOIN workspaces w ON w.id = d.workspace_id WHERE w.kind = 'area' AND d.user_id = ?1),
 		   (SELECT COUNT(*) FROM proposals WHERE author_id = ?1 AND status IN ('rejected', 'withdrawn'))`, userID).
-		Scan(&p.PersonalPages, &p.PersonalMedia, &p.PersonalSealed, &p.Drafts, &p.Proposals)
+		Scan(&p.PersonalPages, &p.PersonalMedia, &p.PersonalSealed, &p.InheritSealed, &p.Drafts, &p.Proposals)
 	return p, err
 }
 
@@ -216,7 +218,7 @@ func (t Transfer) Notice(fromName string) NewNotification {
 }
 
 // transfer pasa a to las páginas de las que from es dueño, sus cuestionarios y sus solicitudes de
-// lectura. Los sellados no pasan a nadie (§6.1). Las revisiones conservan al autor: la historia no se reescribe.
+// lectura. Los sellados no pasan al admin (§6.1): ver inheritSealed. Las revisiones conservan al autor: la historia no se reescribe.
 func transfer(ctx context.Context, tx *sql.Tx, wsID, from, to string) (Transfer, error) {
 	t := Transfer{WsID: wsID, To: to}
 	var err error
@@ -278,7 +280,8 @@ type OffboardingResult struct {
 	PersonalWsID   string // "" si nunca entró a su espacio personal
 	PersonalPages  int
 	PersonalSealed int
-	Sealed         int         // los que tenía en las áreas, borrados (§8.4)
+	Sealed         int // los que tenía en las áreas, borrados (§8.4)
+	Inherited      []SealedInheritance
 	SealedMedia    []MediaFile // sus archivos, para borrarlos del disco
 	PersonalMedia  []MediaFile // los archivos se borran del disco después de confirmar
 	Drafts         int64
@@ -289,7 +292,10 @@ type OffboardingResult struct {
 // no publicado (espacio personal, autoguardados, propuestas devueltas o retiradas) y lo que era
 // solo de la persona (seguimientos, avisos, passkeys, sesiones), la saca de todas las áreas y le
 // quita el superadmin. Todo o nada: si algo falla, la baja sigue pendiente y el job la retoma.
-func (r *Repo) CompleteOffboarding(ctx context.Context, userID string, receivers map[string]string, at time.Time) (OffboardingResult, error) {
+// carry lleva al lugar nuevo los archivos de un sellado heredado y corre antes de confirmar: si no
+// se pudieron llevar, la baja no se hace y no se pierde ninguno.
+func (r *Repo) CompleteOffboarding(ctx context.Context, userID string, receivers map[string]string, at time.Time,
+	carry func(SealedInheritance) error) (OffboardingResult, error) {
 	var out OffboardingResult
 	tx, err := r.db.Write.BeginTx(ctx, nil)
 	if err != nil {
@@ -309,7 +315,22 @@ func (r *Repo) CompleteOffboarding(ctx context.Context, userID string, receivers
 			out.Transfers = append(out.Transfers, t)
 		}
 	}
-	// Sus sellados se borran de forma definitiva (§8.4, §6.1), los de las áreas aquí y los personales
+	// Los que compartió pasan a otra persona (§8.4); el resto se borra.
+	if out.Inherited, err = inheritSealed(ctx, tx, userID); err != nil {
+		return out, err
+	}
+	for _, i := range out.Inherited {
+		if i.From == "" {
+			continue
+		}
+		if err := carry(i); err != nil {
+			return out, err
+		}
+		for _, id := range i.Files {
+			out.SealedMedia = append(out.SealedMedia, MediaFile{WsID: i.From, ID: id})
+		}
+	}
+	// Los que no compartió se borran de forma definitiva (§8.4, §6.1), los de las áreas aquí y los personales
 	// con su espacio: SQLite pisa lo borrado. Sin sus DEK envueltas cualquier resto ya es ilegible.
 	if _, err := tx.ExecContext(ctx, `PRAGMA secure_delete = ON`); err != nil {
 		return out, err
@@ -320,12 +341,14 @@ func (r *Repo) CompleteOffboarding(ctx context.Context, userID string, receivers
 	if err != nil {
 		return out, err
 	}
-	if out.SealedMedia, err = collect(rows, func(row scanner) (MediaFile, error) {
+	media, err := collect(rows, func(row scanner) (MediaFile, error) {
 		var f MediaFile
 		return f, row.Scan(&f.WsID, &f.ID)
-	}); err != nil {
+	})
+	if err != nil {
 		return out, err
 	}
+	out.SealedMedia = append(out.SealedMedia, media...)
 	del, err := tx.ExecContext(ctx, `DELETE`+areaSealed, userID)
 	if err != nil {
 		return out, err
