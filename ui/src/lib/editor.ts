@@ -5,6 +5,7 @@ import { EditorSelection, EditorState } from '@codemirror/state';
 import type { CompletionContext, CompletionResult } from '@codemirror/autocomplete';
 import { HighlightStyle, syntaxHighlighting } from '@codemirror/language';
 import { tags } from '@lezer/highlight';
+import { adapt, IMAGE, imageText } from './adapt';
 
 export type PageOption = { slug: string; title: string };
 
@@ -106,12 +107,8 @@ export function cycleHeading(view: EditorView) {
 // Tamaño y posición de imagen como en Wiki.js (§4.4): ![texto](url =50%){.align-center}. El
 // menú de la barra los escribe para que nadie tenga que recordarlos. Se trabaja sobre la imagen
 // del cursor; si la línea tiene varias y el cursor no está sobre ninguna, la primera.
-const IMAGE = /(!\[[^\]\n]*\]\([^\s()]+)(?: +=([^)\s]*))?\)(?:\{\.align-(left|center|right)\})?/g;
-
 export type ImageAlign = '' | 'left' | 'center' | 'right';
 export type ImageInfo = { size: string; align: ImageAlign; below: boolean };
-
-const imageText = (head: string, size: string, align: string) => `${head}${size ? ` =${size}` : ''})${align ? `{.align-${align}}` : ''}`;
 
 function imageAt(view: EditorView) {
   const { head } = view.state.selection.main;
@@ -176,6 +173,39 @@ export function insertBlock(view: EditorView, text: string) {
   const before = from > view.state.doc.lineAt(from).from ? '\n' : '';
   const after = view.state.doc.lineAt(to).to > to ? '\n' : '';
   view.dispatch(view.state.replaceSelection(before + text + after));
+  view.focus();
+}
+
+// Inserta un ejemplo de la guía de Markdown. Con algo seleccionado, la regla se aplica a eso en vez
+// de reemplazarlo; los bloques toman las líneas enteras y se separan de lo de al lado, que si no
+// quedaría dentro del bloque.
+export function insertSample(view: EditorView, row: string, sample: string, block: boolean) {
+  const { state } = view;
+  let { from, to } = state.selection.main;
+  const picked = state.sliceDoc(from, to);
+  if (!picked.trim()) {
+    if (block) return insertBlock(view, sample);
+    view.dispatch(state.replaceSelection(sample));
+    return view.focus();
+  }
+  from += picked.length - picked.trimStart().length;
+  to -= picked.length - picked.trimEnd().length;
+  // Con solo una parte de la imagen elegida, como su dirección, la regla vale para la imagen entera.
+  if (row.startsWith('image')) {
+    const line = state.doc.lineAt(from);
+    const m = [...line.text.matchAll(IMAGE)].find((x) => from >= line.from + x.index && to <= line.from + x.index + x[0].length);
+    if (m) [from, to] = [line.from + m.index, line.from + m.index + m[0].length];
+  }
+  let out = adapt(row, sample, state.sliceDoc(from, to));
+  if (out.block) {
+    const first = state.doc.lineAt(from);
+    const last = state.doc.lineAt(to);
+    [from, to] = [first.from, last.to];
+    out = adapt(row, sample, state.sliceDoc(from, to));
+    if (first.number > 1 && state.doc.line(first.number - 1).text.trim()) out.text = `\n${out.text}`;
+    if (last.number < state.doc.lines && state.doc.line(last.number + 1).text.trim()) out.text += '\n';
+  }
+  view.dispatch({ changes: { from, to, insert: out.text }, selection: { anchor: from + out.text.trimEnd().length } });
   view.focus();
 }
 

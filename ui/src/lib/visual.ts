@@ -82,6 +82,11 @@ export function toVisual(md: string): string {
   return out.join('\n');
 }
 
+// Una imagen con tamaño (§4.4) no es imagen para remark: la trata como texto y la escapa, o deja
+// su dirección como enlace suelto, y al volver ya no se vería.
+const sizedImage = /!\\?\[((?:[^\]\\\n]|\\.)*?)\\?\]\\?\(<?([^\s()>]+)>? +=(\d*%?x?\d*)\)/g;
+const unescape = (s: string) => s.replace(/\\([!-/:-@[-`{-~])/g, '$1');
+
 const rawOpen = new RegExp('^(`{3,})' + RAW_LANG + '\\s*$');
 
 // fromVisual devuelve el Markdown que escribió Milkdown con la sintaxis de Kudawiki intacta. Los
@@ -106,7 +111,12 @@ export function fromVisual(md: string): string {
       out.push(line);
       continue;
     }
-    out.push(line.replace(/\\\[\\\[/g, '[[').replace(/^(\s*>\s*)\\\[!/, '$1[!'));
+    out.push(
+      line
+        .replace(/\\\[\\\[/g, '[[')
+        .replace(/^(\s*>\s*)\\\[!/, '$1[!')
+        .replace(sizedImage, (_, alt, url, size) => `![${unescape(alt)}](${unescape(url)} =${size})`),
+    );
   }
   return out.join('\n');
 }

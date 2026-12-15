@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount } from 'svelte';
-  import { Editor, rootCtx, defaultValueCtx, remarkStringifyOptionsCtx } from '@milkdown/kit/core';
+  import { Editor, editorViewCtx, rootCtx, defaultValueCtx, remarkStringifyOptionsCtx } from '@milkdown/kit/core';
   import {
     commonmark,
     imageSchema,
@@ -61,6 +61,16 @@
   // insertMarkdown escribe en el cursor: imágenes subidas, archivos elegidos y bloques de la guía.
   export function insertMarkdown(md: string) {
     editor?.action(insert(toVisual(md)));
+  }
+
+  // Lo seleccionado, en Markdown; vacío si solo está el cursor.
+  export function selected(): string {
+    return (
+      editor?.action((ctx) => {
+        const { from, to, empty } = ctx.get(editorViewCtx).state.selection;
+        return empty ? '' : fromVisual(getMarkdown({ from, to })(ctx)).trim();
+      }) ?? ''
+    );
   }
 
   // La imagen se ve desde imageSrc, pero el documento conserva su dirección: copiarla o guardarla

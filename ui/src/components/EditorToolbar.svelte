@@ -1,6 +1,6 @@
 <script lang="ts">
   import type { EditorView } from '@codemirror/view';
-  import { cycleHeading, insertBlock, prefixLines, wrap, wrapLines } from '../lib/editor';
+  import { cycleHeading, insertBlock, insertSample, prefixLines, wrap, wrapLines } from '../lib/editor';
   import { t, type Key } from '../lib/i18n/index.svelte';
   import Icon, { type IconName } from './Icon.svelte';
   import Dropdown from './Dropdown.svelte';
@@ -29,7 +29,8 @@
     { key: 'toolbar.secret', icon: 'lock', run: secret },
   ];
 
-  // "Insertar bloque": los mismos ejemplos de la guía de Markdown, en su propia línea.
+  // "Insertar bloque": los mismos ejemplos de la guía de Markdown, en su propia línea o
+  // alrededor de lo seleccionado.
   const blocks = ['callout', 'table', 'tabs', 'steps', 'details', 'toc', 'children', 'footnote', 'math', 'mermaid'] as const;
   let menu = $state<Dropdown>();
 
@@ -77,7 +78,7 @@
 
   function block(name: (typeof blocks)[number]) {
     menu?.close();
-    use((v) => insertBlock(v, t(`mdguide.${name}.code`)));
+    use((v) => insertSample(v, name, t(`mdguide.${name}.code`), true));
   }
 </script>
 

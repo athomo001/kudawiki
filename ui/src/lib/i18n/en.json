@@ -693,7 +693,7 @@
   "picker.done": "Done",
   "mdguide.open": "Markdown guide",
   "mdguide.title": "How to write in Markdown",
-  "mdguide.intro": "Markdown is plain text with a few marks; the preview shows the result right away. The page title has its own field at the top: no need to repeat it with #.",
+  "mdguide.intro": "Markdown is plain text with a few marks; the preview shows the result right away. The page title has its own field at the top: no need to repeat it with #. If you select something before opening this guide, Insert applies the rule to it instead of replacing it.",
   "mdguide.you_write": "You write",
   "mdguide.you_get": "You get",
   "mdguide.insert": "Insert",

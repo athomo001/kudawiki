@@ -51,6 +51,53 @@ test.describe('editora', () => {
     expect(csp).toEqual([]);
   });
 
+  test('insertar desde la guía con algo seleccionado le aplica la regla, no lo borra', async ({ page }) => {
+    const csp = watchCSP(page);
+    const img = '![](/api/w/ti/media/01M9WTJP65K8KFHM0404N6DKXG)';
+    const insert = async (what: string) => {
+      await page.getByRole('button', { name: 'Guía de Markdown' }).click();
+      await page.getByRole('button', { name: `Insertar: ${what}` }).first().click();
+    };
+    await page.goto('/w/ti/new');
+    const source = page.locator('.editor-source .cm-content');
+    // Se vacía antes: al reemplazar texto con color, Chrome copia su estilo en línea y la CSP lo avisa.
+    const write = async (text: string) => {
+      await source.press('ControlOrMeta+a');
+      await source.press('Delete');
+      await source.fill(text);
+    };
+    await write(img);
+    await source.press('ControlOrMeta+a');
+    await insert('Imagen centrada');
+    await expect(source).toHaveText(`${img.slice(0, -1)} =25%){.align-center}`);
+    await source.press('ControlOrMeta+z');
+    await expect(source).toHaveText(img);
+
+    // "Insertar bloque" de la barra usa los mismos ejemplos.
+    await write('Reiniciar el equipo');
+    await source.press('ControlOrMeta+a');
+    await page.getByRole('button', { name: 'Insertar bloque' }).click();
+    await page.getByRole('button', { name: 'Sección desplegable' }).click();
+    await expect(source).toContainText(':::details Más informaciónReiniciar el equipo:::');
+
+    // En el modo visual, lo mismo.
+    const modes = page.locator('.mode-switch');
+    for (const [text, what, want] of [
+      ['Hola equipo', 'Negrita', '**Hola equipo**'],
+      [img, 'Imagen centrada', `${img.slice(0, -1)} =25%){.align-center}`],
+    ] as const) {
+      await write(text);
+      await modes.getByRole('button', { name: 'Visual' }).click();
+      const visual = page.locator('.visual-host [contenteditable="true"]').first();
+      await visual.click();
+      await visual.press('ControlOrMeta+a');
+      await insert(what);
+      await modes.getByRole('button', { name: 'Markdown' }).click();
+      await expect(source).toHaveText(want);
+    }
+    expect(csp).toEqual([]);
+  });
+
   test('sellar desde el editor lleva lo escrito y no deja el borrador sin cifrar', async ({ page }) => {
     await page.goto('/w/ti/new');
     await page.getByLabel('Título').fill('Contrato');

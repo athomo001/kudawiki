@@ -28,6 +28,8 @@ const cases: Record<string, string> = {
   footnote: 'Nota[^1]\n\n[^1]: pie',
   'lists and table': '- uno\n- dos\n\n1. a\n2. b\n\n| a | b |\n| - | - |\n| 1 | 2 |',
   emphasis: '**negrita**, *cursiva* y ~~tachado~~',
+  'sized images': '![](/api/w/ti/media/01M9 =25%){.align-center}\n\n![mi_foto_1 *a*](https://a.cl/x_y_z.png =480x) ![b](/b =x200){.align-left} al lado',
+  'image without size': '![a](/b){.align-center}',
   'hidden text': '||secreto||',
 };
 

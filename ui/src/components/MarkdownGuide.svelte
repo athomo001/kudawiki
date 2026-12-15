@@ -2,9 +2,9 @@
   import { t } from '../lib/i18n/index.svelte';
 
   // Guía de Markdown del editor (SPEC §15): qué se escribe y qué se obtiene, con las extensiones
-  // de Kudawiki (§4.10), y los atajos. "Insertar" deja el ejemplo donde está el cursor; los
-  // bloques van en su propia línea.
-  let { oninsert }: { oninsert: (text: string, block: boolean) => void } = $props();
+  // de Kudawiki (§4.10), y los atajos. "Insertar" deja el ejemplo donde está el cursor, o le
+  // aplica la regla a lo seleccionado; los bloques van en su propia línea.
+  let { oninsert }: { oninsert: (row: string, text: string, block: boolean) => void } = $props();
 
   const groups = [
     { key: 'text', rows: ['bold', 'italic', 'strike', 'code', 'kbd', 'math', 'secret'], block: false },
@@ -45,7 +45,7 @@
             <td><pre>{code}</pre></td>
             <td>{t(`mdguide.${row}.desc`)}</td>
             <td>
-              <button type="button" class="link" aria-label={t('mdguide.insert_label', { what: t(`mdguide.${row}.desc`) })} onclick={() => oninsert(code, g.block)}>
+              <button type="button" class="link" aria-label={t('mdguide.insert_label', { what: t(`mdguide.${row}.desc`) })} onclick={() => oninsert(row, code, g.block)}>
                 {t('mdguide.insert')}
               </button>
             </td>

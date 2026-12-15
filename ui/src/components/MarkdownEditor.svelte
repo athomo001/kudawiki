@@ -2,7 +2,8 @@
   import { onMount, tick, untrack, type Snippet } from 'svelte';
   import type { EditorView } from '@codemirror/view';
   import { codeOf, mediaMarkdown, type Area, type EditorMode, type MediaFile, type Upload } from '../lib/api';
-  import { createEditor, insertBlock, type PageOption } from '../lib/editor';
+  import { adapt } from '../lib/adapt';
+  import { createEditor, insertSample, type PageOption } from '../lib/editor';
   import { enhance } from '../lib/enhance';
   import { syncScroll } from '../lib/scrollsync';
   import { t, errorText } from '../lib/i18n/index.svelte';
@@ -197,13 +198,15 @@
     }, 300);
   }
 
-  // Desde la guía de Markdown: un bloque necesita su propia línea, así que se abre una si el
-  // cursor está a mitad de otra. El foco vuelve al texto cuando el diálogo ya se cerró.
-  async function insert(text: string, block: boolean) {
+  // Desde la guía de Markdown, en el cursor o sobre lo seleccionado. El foco vuelve al texto
+  // cuando el diálogo ya se cerró.
+  async function insert(row: string, text: string, block: boolean) {
     guide = false;
     if (!view) return;
-    if (mode === 'visual' || !block) writeHere(text);
-    else insertBlock(view, text);
+    if (mode === 'visual' && visual) {
+      const picked = visual.selected();
+      visual.insertMarkdown(picked ? adapt(row, text, picked).text : text);
+    } else insertSample(view, row, text, block);
     await tick();
     view.focus();
   }

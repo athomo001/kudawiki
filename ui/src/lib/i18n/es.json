@@ -693,7 +693,7 @@
   "picker.done": "Listo",
   "mdguide.open": "Guía de Markdown",
   "mdguide.title": "Cómo se escribe en Markdown",
-  "mdguide.intro": "Markdown es texto con unas pocas marcas; la vista previa muestra al instante cómo queda. El título de la página va en su propio campo, arriba: no hace falta repetirlo con #.",
+  "mdguide.intro": "Markdown es texto con unas pocas marcas; la vista previa muestra al instante cómo queda. El título de la página va en su propio campo, arriba: no hace falta repetirlo con #. Si seleccionas algo antes de abrir esta guía, Insertar le aplica la regla en vez de reemplazarlo.",
   "mdguide.you_write": "Escribes",
   "mdguide.you_get": "Obtienes",
   "mdguide.insert": "Insertar",
