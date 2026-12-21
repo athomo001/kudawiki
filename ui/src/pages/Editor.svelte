@@ -26,7 +26,7 @@
   import DiffView from '../components/DiffView.svelte';
   import Dialog from '../components/Dialog.svelte';
   import LevelBadge from '../components/LevelBadge.svelte';
-  import FolderPicker from '../components/FolderPicker.svelte';
+  import FolderPicker, { slugify } from '../components/FolderPicker.svelte';
   import MarkdownEditor from '../components/MarkdownEditor.svelte';
   import SealDialog from '../components/SealDialog.svelte';
 
@@ -105,7 +105,20 @@
   const render = async (md: string) => (await api<{ html: string }>('POST', `/w/${area.slug}/render`, { markdown: md })).html;
 
   const target = $derived(slug ?? path.trim());
-  const slugPattern = /^[a-z0-9]+(-[a-z0-9]+)*(\/[a-z0-9]+(-[a-z0-9]+)*)*$/;
+  // Página nueva: la ruta sigue al título (carpeta + título en minúsculas) hasta que se edita a mano.
+  let pathTouched = $state(false);
+  function followTitle() {
+    if (slug || draft || pathTouched) return;
+    const folder = path.includes('/') ? path.slice(0, path.lastIndexOf('/') + 1) : '';
+    path = folder + slugify(title);
+  }
+  // Mismas reglas que la ruta válida, aplicadas solas al salir del campo.
+  const normalizePath = () => (path = path.split('/').map(slugify).filter(Boolean).join('/'));
+  // Etiquetas: las mismas reglas del servidor (§4.6), para marcar cada una antes de guardar.
+  const tagList = $derived(tags.split(',').map((s) => s.trim()).filter(Boolean));
+  const tagOk = (s: string) => /^[\p{L}\p{N}][\p{L}\p{N} _-]*$/u.test(s) && [...s].length <= 30;
+
+  const slugPattern =/^[a-z0-9]+(-[a-z0-9]+)*(\/[a-z0-9]+(-[a-z0-9]+)*)*$/;
 
   // Devuelve la propuesta abierta de quien escribe en esa ruta ('' si no tiene): lo que envíe se
   // suma ahí (§5.2).
@@ -445,7 +458,7 @@
   <header><form id={formId} class="editor-head" onsubmit={save}>
     <a class="editor-back" href={back} aria-label={t('editor.back')} title={t('editor.back')}><Icon name="back" /></a>
     <div class="editor-title">
-      <input class="title-input" required maxlength="200" aria-label={t('page.title')} placeholder={t('page.title')} bind:this={titleInput} bind:value={title} />
+      <input class="title-input" required maxlength="200" aria-label={t('page.title')} placeholder={t('page.title')} bind:this={titleInput} bind:value={title} oninput={followTitle} />
       <div class="editor-path">
         <label class="path-field">
           {area.slug} /
@@ -459,6 +472,8 @@
             placeholder="redes/vpn/procedimiento"
             size={Math.max(path.length + 2, 24)}
             bind:value={path}
+            oninput={() => (pathTouched = true)}
+            onblur={normalizePath}
           />
         </label>
         {#if !(contentOnly && (slug || draft))}
@@ -555,7 +570,13 @@
         </label>
         <small id="icon-hint" class="editor-icon-hint">{t('page.icon_hint')}</small>
         <label class="editor-desc">{t('page.description')} <input form={formId} maxlength="200" placeholder={t('page.description_hint')} bind:value={description} /></label>
-        <label class="editor-tags">{t('page.tags')} <input form={formId} placeholder={t('page.tags_hint')} bind:value={tags} /></label>
+        <label class="editor-tags">{t('page.tags')} <input form={formId} placeholder={t('page.tags_hint')} aria-describedby="tags-hint" bind:value={tags} />
+          {#if tagList.length}
+            <span class="chips" id="tags-hint">
+              {#each tagList as tg (tg)}<span class="chip" class:chip-bad={!tagOk(tg)}>{tagOk(tg) ? '✓' : '✕'} {tg}</span>{/each}
+            </span>
+          {:else}<small class="muted" id="tags-hint">{t('page.tags_hint')}</small>{/if}
+        </label>
       </div>
     {/if}
 

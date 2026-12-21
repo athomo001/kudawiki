@@ -41,7 +41,9 @@
   });
 
   function choose(folder: string) {
-    const leaf = path.split('/').filter(Boolean).pop() ?? slugify(title);
+    // El nombre sale del título; si no hay, del último tramo. Tomarlo siempre de path arrastraba
+    // la carpeta anterior como nombre ("i-d-i/llm/i-d-i").
+    const leaf = slugify(title) || path.split('/').filter(Boolean).pop() || '';
     path = folder ? `${folder}/${leaf}` : leaf;
   }
 

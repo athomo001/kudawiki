@@ -5,6 +5,7 @@ import (
 	"regexp"
 	"sort"
 	"strconv"
+	"strings"
 
 	chromahtml "github.com/alecthomas/chroma/v2/formatters/html"
 	"github.com/microcosm-cc/bluemonday"
@@ -110,4 +111,17 @@ func firstOffset(n ast.Node) (int, bool) {
 		}
 	}
 	return 0, false
+}
+
+// headingText es el texto visible de un título, sin la sintaxis Markdown (`código`, **negrita**):
+// el índice lateral lo muestra como texto plano y con las comillas invertidas a la vista se veía roto.
+func headingText(n ast.Node, src []byte) string {
+	var b strings.Builder
+	_ = ast.Walk(n, func(c ast.Node, entering bool) (ast.WalkStatus, error) {
+		if t, ok := c.(*ast.Text); ok && entering {
+			b.Write(t.Segment.Value(src))
+		}
+		return ast.WalkContinue, nil
+	})
+	return b.String()
 }

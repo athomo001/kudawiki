@@ -332,7 +332,7 @@ func (transformer) Transform(doc *ast.Document, reader text.Reader, pc parser.Co
 		case *ast.Heading:
 			if id, ok := n.AttributeString("id"); ok {
 				if n.Level == 2 || n.Level == 3 {
-					opts.toc = append(opts.toc, Heading{Level: n.Level, ID: string(id.([]byte)), Text: string(n.Lines().Value(src))})
+					opts.toc = append(opts.toc, Heading{Level: n.Level, ID: string(id.([]byte)), Text: headingText(n, src)})
 				}
 				// El id lo elige el autor con el texto del título: con prefijo no choca con los
 				// de la interfaz (## ptab-approve robaría el foco de una pestaña, revisión KW-07).

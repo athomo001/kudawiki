@@ -602,6 +602,7 @@ th { font-size: 0.875rem; color: var(--kw-text-muted); font-weight: 600; }
 .page-info > * + * { margin-top: 1.75rem; }
 .page-info ul { list-style: none; display: grid; gap: 0.4375rem; margin: 0; padding: 0; }
 .page-info nav a { color: var(--kw-text-soft); }
+.page-info li { overflow-wrap: anywhere; }
 .page-info li.sub { padding-left: 0.875rem; }
 .page-info li.sub a { color: var(--kw-text-muted); }
 .page-info .tags { display: flex; gap: 0.375rem 0.75rem; }
@@ -1293,6 +1294,7 @@ label.check-hint { align-items: flex-start; gap: 0.625rem; }
 .chips { display: flex; flex-wrap: wrap; gap: 0.25rem; }
 .chip { padding: 0.25rem 0.75rem; border: 1px solid var(--kw-line); border-radius: 999px; background: var(--kw-bg); color: var(--kw-text-muted); font-size: 0.8125rem; }
 .chip:hover { color: var(--kw-text); }
+.chip-bad { border-color: var(--kw-danger, #b3261e); color: var(--kw-danger, #b3261e); }
 .chip[aria-pressed='true'] { border-color: var(--kw-accent); background: var(--kw-info-bg); color: var(--kw-text); font-weight: 600; }
 .chip-count { margin-left: 0.25rem; font-variant-numeric: tabular-nums; }
 /* El menú de cada fila se abre fuera de la tabla: sin desplazamiento propio que lo recorte. */
