@@ -299,3 +299,14 @@ func TestLDAPSync(t *testing.T) {
 		t.Errorf("readyz: %d %s", w.Code, w.Body)
 	}
 }
+
+// Sincronizar ahora no pide reautenticarse; forzarla, que pasa por encima de las salvaguardas, sí.
+func TestLDAPSyncReauthOnlyWhenForced(t *testing.T) {
+	f := newFixture(t)
+	if w := f.do("super", "POST", "/api/admin/ldap/sync", `{}`); w.Code == http.StatusUnauthorized {
+		t.Errorf("sync without reauth: %d %s", w.Code, w.Body)
+	}
+	if w := f.do("super", "POST", "/api/admin/ldap/sync", `{"force":true}`); w.Code != http.StatusUnauthorized || !strings.Contains(w.Body.String(), "reauth_required") {
+		t.Errorf("forced sync without reauth: %d %s", w.Code, w.Body)
+	}
+}

@@ -46,40 +46,6 @@ func (r *Repo) ShadowedAliases(ctx context.Context, s Scope) ([]ShadowedAlias, e
 	})
 }
 
-// OrphanPages son las páginas vivas a las que ninguna otra página viva enlaza (§4.7). El
-// enlace se busca por ruta, que tiene índice: los enlaces se reescriben al mover.
-func (r *Repo) OrphanPages(ctx context.Context, s Scope) ([]string, error) {
-	rows, err := r.db.Read.QueryContext(ctx,
-		`SELECT p.slug FROM pages p
-		 WHERE p.workspace_id = ? AND p.deleted_at IS NULL AND p.min_rank <= ?
-		   AND NOT EXISTS (SELECT 1 FROM page_links l JOIN pages f ON f.id = l.from_page_id AND f.deleted_at IS NULL
-		                   WHERE l.workspace_id = p.workspace_id AND l.to_slug = p.slug AND l.from_page_id <> p.id)
-		 ORDER BY p.slug`, s.WsID, s.MaxRank)
-	if err != nil {
-		return nil, err
-	}
-	return collect(rows, func(row scanner) (string, error) {
-		var slug string
-		return slug, row.Scan(&slug)
-	})
-}
-
-// PagesListingChildren son las páginas que muestran el índice de sus hijas ([[children]],
-// §4.10): esas hijas no están olvidadas aunque nadie las enlace, porque ese índice no se guarda
-// como enlace. Recorre el contenido del área: la salud se pide a mano, no en cada lectura.
-func (r *Repo) PagesListingChildren(ctx context.Context, s Scope) ([]string, error) {
-	rows, err := r.db.Read.QueryContext(ctx,
-		`SELECT slug FROM pages WHERE workspace_id = ? AND deleted_at IS NULL AND min_rank <= ?
-		 AND content_markdown LIKE '%[[children]]%'`, s.WsID, s.MaxRank)
-	if err != nil {
-		return nil, err
-	}
-	return collect(rows, func(row scanner) (string, error) {
-		var slug string
-		return slug, row.Scan(&slug)
-	})
-}
-
 // MediaRow es lo que la salud revisa de cada archivo subido, también los de la papelera, que
 // conservan su archivo hasta la purga.
 type MediaRow struct {

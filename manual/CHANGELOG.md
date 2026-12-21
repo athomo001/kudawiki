@@ -286,6 +286,8 @@ Lo que se haga desde aquí en adelante va en esta sección hasta la próxima ver
 - Preguntas abiertas con corrección manual en los cuestionarios.
 
 ### Corregido
+- **Sin advertencia de páginas huérfanas** (§13.7, pedido del dueño, 2026-12-21). *Salud del contenido* avisaba "Ninguna página enlaza a esta" de cada página de una carpeta sin enlaces entrantes, aunque el menú del área las muestra todas: un área importada daba 169 avisos sin sentido. Se quitó el chequeo `tree.orphan`, sus consultas y su texto.
+- **Sincronizar el directorio ya no pide contraseña** (§8.3.3, pedido del dueño, 2026-12-21). *Sincronizar ahora* corre con la sesión de superadmin; las salvaguardas de §8.3.4 ya frenan una baja masiva. Forzarla, que pasa por encima de ellas, sigue pidiendo reautenticarse. Prueba: `TestLDAPSyncReauthOnlyWhenForced`.
 - **Ruta y etiquetas en el editor** (2026-12-21). Elegir una carpeta con *Elegir carpeta* arrastraba la carpeta anterior como nombre (`i-d-i/llm/i-d-i`): ahora el nombre sale del título. En una página nueva la ruta sigue al título solo, hasta que se edita a mano, y al salir del campo se pasa a minúsculas y guiones. Bajo *Etiquetas* hay una leyenda y cada etiqueta aparece con ✓ o ✕ según las reglas del servidor.
 - **Índice "En esta página"** (2026-12-21). Los títulos con `código` mostraban las comillas invertidas, y las rutas largas sin espacios quedaban cortadas bajo la barra de acciones. El índice usa el texto visible del título y parte las líneas largas.
 - **CI con `oksvg` 0.1.0**. Dibuja `<text>`, así que la prueba de *SVG que no se rasteriza* usa ahora un `<filter>`.

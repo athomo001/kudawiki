@@ -28,7 +28,7 @@
     offboarding_at?: string;
     offboarded_at?: string;
   };
-  type Filter = 'all' | 'active' | 'invited' | 'leaving' | 'ldap';
+  type Filter = 'all' | 'active' | 'invited' | 'leaving' | 'ldap' | 'local';
 
   // selfId: a sí mismo no se ofrece cerrar todas las sesiones; para eso está "Mis sesiones".
   let { selfId }: { selfId: string } = $props();
@@ -38,6 +38,7 @@
   let error = $state('');
   let query = $state('');
   let filter = $state<Filter>('all');
+  let areaId = $state('');
 
   let invite = $state({ email: '', full_name: '' });
   let inviting = $state(false);
@@ -72,11 +73,15 @@
     invited: (u) => u.invited && !leaving(u),
     leaving,
     ldap: (u) => u.auth_source === 'ldap',
+    local: (u) => u.auth_source === 'local',
   };
-  const filters: Filter[] = ['all', 'active', 'invited', 'leaving', 'ldap'];
+  const filters: Filter[] = ['all', 'active', 'invited', 'leaving', 'ldap', 'local'];
+  // Áreas que existen entre las personas listadas, para filtrar por una sola (hay muchas).
+  const areaOptions = $derived([...new Map(users.flatMap((u) => u.areas).map((a) => [a.id, a.name])).entries()].sort((a, b) => a[1].localeCompare(b[1])));
+  const inArea = (u: User) => !areaId || u.areas.some((a) => a.id === areaId);
   const shown = $derived.by(() => {
     const q = query.trim().toLowerCase();
-    return users.filter((u) => matches[filter](u) && (!q || u.full_name.toLowerCase().includes(q) || u.email.toLowerCase().includes(q)));
+    return users.filter((u) => inArea(u) && matches[filter](u) && (!q || u.full_name.toLowerCase().includes(q) || u.email.toLowerCase().includes(q)));
   });
 
   async function run(action?: () => Promise<void>) {
@@ -247,10 +252,14 @@
 
 <div class="table-toolbar">
   <input type="search" placeholder={t('admin.people_search')} aria-label={t('admin.people_search')} bind:value={query} />
+  <select aria-label={t('admin.filter_area')} bind:value={areaId}>
+    <option value="">{t('admin.filter_area_all')}</option>
+    {#each areaOptions as [id, name] (id)}<option value={id}>{name}</option>{/each}
+  </select>
   <div class="chips" role="group" aria-label={t('admin.filter')}>
     {#each filters as f (f)}
       <button type="button" class="chip" aria-pressed={filter === f} onclick={() => (filter = f)}>
-        {t(`admin.filter_${f}`)} <span class="chip-count">{users.filter(matches[f]).length}</span>
+        {t(`admin.filter_${f}`)} <span class="chip-count">{users.filter((u) => inArea(u) && matches[f](u)).length}</span>
       </button>
     {/each}
   </div>

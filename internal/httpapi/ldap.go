@@ -27,11 +27,12 @@ func (a api) ldapAdminRoutes(r chi.Router) {
 	r.Post("/ldap/mappings", a.createLDAPMapping)
 	r.Patch("/ldap/mappings/{id}", a.updateLDAPMapping)
 	r.Delete("/ldap/mappings/{id}", a.deleteLDAPMapping)
-	// La sincronización (§8.3.3): ver qué haría no cambia nada; aplicarla puede dar de baja a
-	// personas, y forzarla pasa por encima de las salvaguardas (§8.3.4).
+	// La sincronización (§8.3.3): ver qué haría no cambia nada; aplicarla ya está acotada por las
+	// salvaguardas (§8.3.4) y no pide reautenticarse (2026-12-21, pedido del dueño); forzarla pasa
+	// por encima de ellas y sí lo pide.
 	r.Get("/ldap/status", a.ldapStatus)
 	r.Post("/ldap/sync/preview", a.previewLDAPSync)
-	r.With(a.requireReauth).Post("/ldap/sync", a.runLDAPSync)
+	r.Post("/ldap/sync", a.runLDAPSync)
 	r.Put("/ldap/debug", a.setLDAPDebug)
 }
 
@@ -52,7 +53,7 @@ func (a api) runLDAPSync(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		Force bool `json:"force"`
 	}
-	if !a.decode(w, r, &in) {
+	if !a.decode(w, r, &in) || (in.Force && !a.reauthenticated(w, r)) {
 		return
 	}
 	rep, err := a.LDAP.Sync(r.Context(), ldap.SyncOptions{ActorID: currentUser(r).ID, Trigger: "manual", Force: in.Force})

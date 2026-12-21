@@ -190,38 +190,6 @@ func TestEveryCheckFindsItsProblem(t *testing.T) {
 	}
 }
 
-// Una página dentro de una carpeta a la que nadie enlaza está olvidada, salvo que su padre la
-// liste con [[children]]: ese índice no se guarda como enlace.
-func TestOrphanPages(t *testing.T) {
-	e := setup(t)
-	ctx := context.Background()
-	svc := wiki.NewService(e.store, audit.NewRecorder(e.store, time.Now, slog.New(slog.DiscardHandler)))
-	sc := repo.Scope{WsID: e.ti.ID, MaxRank: 3}
-	for slug, md := range map[string]string{
-		"manual":          "Índice:\n\n[[children]]\n",
-		"manual/listada":  "Aparece en el índice de su padre.",
-		"suelta":          "Primer nivel: se ve desde el inicio del área.",
-		"carpeta/perdida": "Nadie la enlaza ni la lista.",
-	} {
-		if err := svc.Save(ctx, sc, "u1", 0, repo.PageWrite{Slug: slug, Title: slug, Markdown: md}); err != nil {
-			t.Fatal(err)
-		}
-	}
-	ps, err := Check(ctx, e.store, Options{StorageDir: e.storage, Areas: []repo.Workspace{e.ti}, Now: time.Now()})
-	if err != nil {
-		t.Fatal(err)
-	}
-	var orphans []string
-	for _, p := range ps {
-		if p.Check == "tree.orphan" {
-			orphans = append(orphans, p.Page)
-		}
-	}
-	if len(orphans) != 1 || orphans[0] != "carpeta/perdida" {
-		t.Errorf("orphans = %v, want only carpeta/perdida", orphans)
-	}
-}
-
 // Propuestas (§13.7): las que pasaron el plazo de revisión y las que chocan con la versión actual
 // de su página. Una que se mezcla sola, aunque la página haya avanzado, no es problema.
 func TestProposalChecks(t *testing.T) {

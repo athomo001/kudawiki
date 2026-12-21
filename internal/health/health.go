@@ -51,8 +51,6 @@ type store interface {
 	Tree(ctx context.Context, s repo.Scope) ([]repo.PageRef, error)
 	BrokenLinks(ctx context.Context, s repo.Scope) ([]repo.BrokenLink, error)
 	ShadowedAliases(ctx context.Context, s repo.Scope) ([]repo.ShadowedAlias, error)
-	OrphanPages(ctx context.Context, s repo.Scope) ([]string, error)
-	PagesListingChildren(ctx context.Context, s repo.Scope) ([]string, error)
 	MediaRows(ctx context.Context, s repo.Scope, unattachedBefore time.Time) ([]repo.MediaRow, error)
 	PagesWithoutIndex(ctx context.Context, s repo.Scope) ([]string, error)
 	OrphanIndexRows(ctx context.Context) (int, error)
@@ -148,24 +146,6 @@ func area(ctx context.Context, st store, o Options, w repo.Workspace) ([]Problem
 			}
 		}
 	}
-	orphans, err := st.OrphanPages(ctx, sc)
-	if err != nil {
-		return nil, err
-	}
-	listing, err := st.PagesListingChildren(ctx, sc)
-	if err != nil {
-		return nil, err
-	}
-	for _, slug := range orphans {
-		// Una página de primer nivel se ve desde el inicio del área, y una cuyo padre lista sus
-		// hijas con [[children]] aparece en él; una dentro de una carpeta a la que nadie enlaza
-		// ni lista es la que se olvida.
-		i := strings.LastIndex(slug, "/")
-		if i > 0 && !slices.Contains(listing, slug[:i]) {
-			add("tree.orphan", Warning, slug, "")
-		}
-	}
-
 	if err := media(ctx, st, o, sc, add); err != nil {
 		return nil, err
 	}
