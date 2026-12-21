@@ -98,7 +98,7 @@ func TestProcessWarnings(t *testing.T) {
 		{"favicon rectangular", "favicon", pngOf(t, 64, 32, color.Black), DefaultHeader, false, []string{"favicon_not_square"}},
 		{"logo oscuro sobre barra oscura", "logo_dark", pngOf(t, 300, 80, color.RGBA{0x20, 0x20, 0x20, 0xff}), DefaultHeader, true, []string{"logo_low_contrast"}},
 		{"logo claro sobre barra oscura", "logo_dark", pngOf(t, 300, 80, color.White), DefaultHeader, true, nil},
-		{"svg con texto", "favicon", []byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><text>K</text></svg>`), DefaultHeader, false, []string{"svg_not_rasterized"}},
+		{"svg con filtro", "favicon", []byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><filter id="f"/><rect width="10" height="10" filter="url(#f)"/></svg>`), DefaultHeader, false, []string{"svg_not_rasterized"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			p, err := process(tc.kind, tc.data, tc.header, tc.onBar)
@@ -111,7 +111,7 @@ func TestProcessWarnings(t *testing.T) {
 		})
 	}
 	// Un SVG que no se rasteriza se guarda igual, solo con su original.
-	p, _ := process("favicon", []byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><text>K</text></svg>`), DefaultHeader, false)
+	p, _ := process("favicon", []byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><filter id="f"/><rect width="10" height="10" filter="url(#f)"/></svg>`), DefaultHeader, false)
 	if got := variants(p); !slices.Equal(got, []string{"original"}) {
 		t.Errorf("variants = %v", got)
 	}

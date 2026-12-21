@@ -63,7 +63,7 @@ Kudawiki is a **lightweight, self-contained corporate wiki** for organizations t
 
 - Markdown editor and visual editor, with autosave, simultaneous-edit warnings and templates.
 - Extended Markdown: callouts, tabs, steps, formulas, Mermaid diagrams and hidden text.
-- History with diffs and rollback, trash, internal links with backlinks, tags, and a tree you sort by dragging.
+- History with diffs and rollback, trash, internal links with backlinks, tags (each one is marked valid or not as you type), and a tree you sort by dragging. The path of a new page follows its title, lowercase and hyphenated.
 - **Proposals**: someone proposes a change and the person responsible approves it, rejects it or adjusts it.
 - Personal space for private drafts, and publishing to an area.
 - Review dates, read receipts and quizzes.

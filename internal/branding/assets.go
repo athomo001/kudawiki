@@ -119,7 +119,7 @@ func decodeSource(data []byte) (source, error) {
 	return src, nil
 }
 
-// readSVG lee con el modo estricto: un SVG con algo que oksvg no sabe dibujar (filtros, texto)
+// readSVG lee con el modo estricto: un SVG con algo que oksvg no sabe dibujar (filtros)
 // no se rasteriza a medias; se le pide a la empresa un PNG (§15.1.3).
 func readSVG(svg []byte) (icon *oksvg.SvgIcon, err error) {
 	defer func() { // oksvg no se mantiene desde 2022: un pánico suyo no tumba la subida

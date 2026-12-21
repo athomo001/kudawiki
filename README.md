@@ -63,7 +63,7 @@ Kudawiki es una **wiki corporativa ligera y autocontenida** para organizaciones 
 
 - Editor Markdown y editor visual, con autoguardado, aviso de edición simultánea y plantillas.
 - Markdown extendido: avisos, pestañas, pasos, fórmulas, diagramas Mermaid y texto oculto.
-- Historial con diferencias y reversión, papelera, enlaces internos con *qué enlaza aquí*, etiquetas y árbol que se ordena arrastrando.
+- Historial con diferencias y reversión, papelera, enlaces internos con *qué enlaza aquí*, etiquetas (cada una se marca como válida o no mientras se escribe) y árbol que se ordena arrastrando. La ruta de una página nueva sale sola del título, en minúsculas y con guiones.
 - **Propuestas**: un cambio se propone y su responsable lo aprueba, lo rechaza o lo ajusta.
 - Espacio personal para borradores privados y publicación a un área.
 - Vigencia con revisión periódica, acuse de lectura y cuestionarios.
