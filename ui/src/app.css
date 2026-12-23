@@ -583,10 +583,18 @@ th { font-size: 0.875rem; color: var(--kw-text-muted); font-weight: 600; }
 .sent-list .sent-merged { color: var(--kw-state-success); }
 .sent-list .sent-rejected { color: var(--kw-state-warning); }
 /* Acuse de lectura (§4.14): el aviso arriba, la confirmación al final de la página y el diálogo. */
-.read-notice { margin: 0 0 1.25rem; padding-left: 0.75rem; border-left: 3px solid var(--kw-state-info); font-size: 0.9375rem; }
-.read-notice p { margin: 0; }
-.read-confirm { display: grid; gap: 0.75rem; justify-items: start; margin: 2rem 0 0; padding: 1rem 0 0; border-top: 1px solid var(--kw-line); }
+/* Aviso y confirmación de lectura: tarjetas con color para que nadie se quede sin ver el botón. */
+.read-notice, .read-confirm {
+  border: 1px solid var(--kw-state-info); border-left-width: 4px; border-radius: 4px;
+  background: color-mix(in oklch, var(--kw-state-info) 10%, transparent);
+}
+.read-notice { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.75rem 1rem; margin: 0 0 1.25rem; padding: 0.75rem 1rem; font-size: 1rem; }
+.read-notice p { margin: 0; font-weight: 500; }
+.read-notice a.primary { display: inline-flex; align-items: center; text-decoration: none; }
+.read-confirm { display: grid; gap: 0.75rem; justify-items: start; margin: 2rem 0 0; padding: 1.25rem 1.5rem; }
+.read-confirm h2 { margin: 0; font-size: 1.125rem; }
 .read-confirm p { margin: 0; }
+.read-confirm .primary { min-height: 2.75rem; padding-inline: 1.5rem; font-size: 1rem; font-weight: 600; }
 .audience { display: grid; gap: 0.375rem; margin: 0; padding: 0; border: 0; }
 .audience legend { padding: 0; margin-bottom: 0.25rem; font-weight: 600; font-size: 0.875rem; }
 .audience label { display: flex; gap: 0.5rem; align-items: baseline; }

@@ -291,8 +291,8 @@
             {r.due_at
               ? t('reading.notice_due', { name: r.requested_by, date: formatDate(r.due_at, locale()) })
               : t('reading.notice', { name: r.requested_by })}
-            <a href="#read-confirm">{t('reading.go_confirm')}</a>
           </p>
+          <a class="primary" href="#read-confirm">{t('reading.go_confirm')}</a>
         </div>
       {/each}
       {#if page.review.overdue}
@@ -310,7 +310,8 @@
       <!-- Único {@html} del lector: HTML saneado por bluemonday en el servidor (SPEC §4.1). -->
       <div class="prose" bind:this={prose}>{@html page.html}</div>
       {#if page.reading.length}
-        <section id="read-confirm" class="read-confirm" aria-label={t('reading.confirm_title')} lang={locale()}>
+        <section id="read-confirm" class="read-confirm" aria-labelledby="read-confirm-title" lang={locale()}>
+          <h2 id="read-confirm-title">{t('reading.confirm_title')}</h2>
           {#each page.reading as r (r.id)}
             {#if r.confirmed_at}
               <p class="muted">✅ {t('reading.confirmed', { ago: timeAgo(r.confirmed_at, locale()), n: String(r.confirmed_revision) })}</p>
