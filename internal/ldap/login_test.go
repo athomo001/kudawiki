@@ -3,10 +3,13 @@ package ldap
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/athomo001/kudawiki/internal/audit"
 	"github.com/athomo001/kudawiki/internal/auth"
 	"github.com/athomo001/kudawiki/internal/ldap/ldaptest"
 	"github.com/athomo001/kudawiki/internal/repo"
@@ -48,6 +51,58 @@ func (f fixture) source(t *testing.T, ws, userID string) repo.MemberSource {
 		t.Fatal(err)
 	}
 	return m
+}
+
+// Un superadmin del directorio tiene además una contraseña local de emergencia (§8.3.4).
+func TestSuperadminLocalPassword(t *testing.T) {
+	f, _ := loginFixture(t)
+	ctx := context.Background()
+	rec := audit.NewRecorder(f.repo, time.Now, slog.New(slog.DiscardHandler))
+	a, err := auth.NewService(f.repo, rec, time.Now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	a.SetDirectory(f.svc)
+	u, err := f.svc.Login(ctx, "ana", "clave-ana")
+	if err != nil {
+		t.Fatal(err)
+	}
+	const local = "clave-local-de-ana-77"
+	if err := a.ChangePassword(ctx, u.ID, "s", "clave-ana", local, false); !errors.Is(err, auth.ErrDirectoryManaged) {
+		t.Errorf("not superadmin = %v", err)
+	}
+	reload := func() repo.User {
+		u, err := f.repo.UserByID(ctx, u.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return u
+	}
+	if err := f.repo.SetGlobalAdmin(ctx, u.ID, true); err != nil {
+		t.Fatal(err)
+	}
+	if !a.NeedsLocalPassword(reload()) {
+		t.Error("superadmin without local password: not asked")
+	}
+	if err := a.ChangePassword(ctx, u.ID, "s", "otra", local, false); !errors.Is(err, auth.ErrWrongPassword) {
+		t.Errorf("wrong network password = %v", err)
+	}
+	if err := a.ChangePassword(ctx, u.ID, "s", "clave-ana", local, false); err != nil {
+		t.Fatal(err)
+	}
+	if a.NeedsLocalPassword(reload()) {
+		t.Error("still asked after creating it")
+	}
+	a.SetDirectory(nil) // sin directorio, la local alcanza
+	if res, err := a.Login(ctx, "127.0.0.1", u.Email, local); err != nil || res.Session == "" {
+		t.Errorf("local login = %v", err)
+	}
+	if err := f.repo.SetGlobalAdmin(ctx, u.ID, false); err != nil {
+		t.Fatal(err)
+	}
+	if reload().PasswordHash != "" {
+		t.Error("local password survives losing superadmin")
+	}
 }
 
 func TestLogin(t *testing.T) {

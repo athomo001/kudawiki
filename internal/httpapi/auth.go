@@ -110,6 +110,8 @@ func (a api) me(w http.ResponseWriter, r *http.Request) {
 		"id": u.ID, "email": u.Email, "full_name": u.FullName, "auth_source": u.AuthSource,
 		"locale": u.Locale, "reading_prefs": u.ReadingPrefs, "editor_mode": u.EditorMode, "is_global_admin": u.IsGlobalAdmin, "workspaces": areas,
 		"has_avatar": u.HasAvatar, "personal": map[string]string{"slug": own.Slug},
+		// local_password_required: la interfaz pide crearla antes de seguir (§8.3.4).
+		"local_password_required": a.Auth.NeedsLocalPassword(u),
 		// mfa_setup_required: la interfaz muestra solo la configuración del 2FA (§8.1); una passkey
 		// lo cumple igual que el TOTP.
 		"totp": totp, "mfa_setup_required": totp.Required && !totp.Enabled && u.Passkeys == 0,

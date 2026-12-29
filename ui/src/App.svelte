@@ -9,6 +9,7 @@
   import Login from './Login.svelte';
   import Terms from './pages/Terms.svelte';
   import MfaSetup from './pages/MfaSetup.svelte';
+  import LocalPasswordSetup from './pages/LocalPasswordSetup.svelte';
   import Home from './pages/Home.svelte';
   import MyHome from './pages/MyHome.svelte';
   import ProfileNav from './components/ProfileNav.svelte';
@@ -194,6 +195,9 @@
     <SiteFooter />
   {:else if me?.terms}
     <Terms terms={me.terms} ondone={loadMe} onlogout={logout} />
+    <SiteFooter />
+  {:else if me?.local_password_required}
+    <LocalPasswordSetup {me} ondone={loadMe} onlogout={logout} />
     <SiteFooter />
   {:else if me}
     <!-- Primer elemento con Tab: saltea la barra y el menú (WCAG 2.4.1, revisión KC-01). -->

@@ -58,6 +58,7 @@ export type Me = {
   vault: boolean; // configuró su clave de bóveda (§6.3)
   // Se le exige el 2FA y no lo tiene: la interfaz muestra solo su configuración (SPEC §8.1).
   mfa_setup_required: boolean;
+  local_password_required: boolean;
   // Condiciones de uso por aceptar (§8.8): la interfaz muestra solo esa pantalla. null si no hay.
   terms: { text: string; rev: string } | null;
 };

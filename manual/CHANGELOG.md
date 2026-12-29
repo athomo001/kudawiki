@@ -13,6 +13,8 @@ Categorías: **Agregado** · **Cambiado** · **Decidido** · **Descartado** · *
 Lo que se haga desde aquí en adelante va en esta sección hasta la próxima versión del SPEC.
 
 ### Agregado
+- **Filtros de Superadmins y Admins de área en Personas** (§14.2, pedido del dueño). Con un área elegida, cuenta los admins de esa área.
+- **Contraseña local de emergencia para superadmins del directorio** (§8.3.4, pedido del dueño). La wiki se la pide al entrar y se cambia en *Mi perfil*; sirve aunque el directorio no responda. Prueba: `TestSuperadminLocalPassword`.
 - **Insertar sobre lo seleccionado** (§4.2, pedido del dueño). En la *Guía de Markdown* y en *Insertar bloque*, si hay algo seleccionado, *Insertar* le aplica la regla en vez de borrarlo: a una imagen le pone el tamaño y la posición y conserva su dirección, un texto queda en negrita, en lista, en tabla o dentro de un aviso. En el modo Markdown y en el visual.
 - **Capturas, cifrado y configuración en el README**. Cómo se ve la wiki (página, editor, modo oscuro, sellados y administración), una tabla de qué se cifra, qué no y quién lo puede abrir, y qué se configura desde el panel y qué en `.env`. Las imágenes están en `.github/capturas/`, con datos de ejemplo.
 - **Sellados con el editor completo** (§6.1, pedido del dueño). *Sellar documento* abre el mismo editor que las páginas, con barra de formato, vista previa y modo visual; al apretar *Sellar*, un diálogo pide la ruta y cómo se abre. Editar un sellado ya guardado usa también ese editor, a pantalla completa (`/sealed/{id}/edit`), y `POST /sealed/{id}/render` le da la vista previa también a quien lo recibió sin ser del área. Las imágenes se pueden poner antes de sellar: esperan en la memoria del navegador y se suben ya cifradas. Si el servidor rechaza una, no se sella nada y el texto sigue en el editor. Pruebas: `seal.test.ts`, `TestSealed` y `flows.spec.ts`.
@@ -171,6 +173,7 @@ Lo que se haga desde aquí en adelante va en esta sección hasta la próxima ver
 - El acuse de lectura pasa de M7/F8 a **M4/F5**, junto con los cuestionarios.
 
 ### Decidido
+- **Los superadmins del directorio tienen además contraseña local** (§8.3.4). Cambia la regla de que las cuentas LDAP no la tienen, solo para ellos.
 - **Subir un respaldo desde el panel** (2026-12-14), pedido del dueño: para restaurar en esta instalación o en una nueva el que se sacó a otro lado.
 - **Restaurar desde el panel** (2026-12-14), pedido del dueño: reemplaza "restaurar es por consola". El riesgo que motivaba esa decisión (un error sin vuelta) se cubre revisando el respaldo antes y restaurando al arrancar, con la base cerrada.
 - **Licencia AGPL-3.0** (2026-12-14, el dueño). Reemplaza la licencia privada: `LICENSE` trae el texto oficial de la GNU AGPL-3.0, `ui/package.json` dice `AGPL-3.0-only` y el README lo explica. Las dependencias tienen que ser compatibles con la AGPL-3.0.

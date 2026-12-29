@@ -19,8 +19,8 @@ const reauthTTL = 10 * time.Minute
 // Los intentos comparten el contador del segundo paso del login (por persona): con una sesión
 // robada, la reautenticación no da una ventana más para adivinar la contraseña o el código.
 //
-// Una cuenta del directorio no tiene contraseña local: la suya se prueba con un bind (§8.6.2),
-// después del mismo tope.
+// Una cuenta del directorio se prueba con un bind (§8.6.2), después del mismo tope; un superadmin
+// del directorio tiene además una local (§8.3.4).
 func (s *Service) Reauth(ctx context.Context, u repo.User, sessionToken, password, code string) error {
 	if u.PasswordHash == "" && (!isDirectory(u) || s.directory == nil) {
 		return ErrNoLocalPassword
@@ -70,23 +70,20 @@ func (s *Service) Reauthenticated(ctx context.Context, sessionToken string) (boo
 }
 
 // checkPassword prueba la contraseña de una persona con sesión: la local o, si la cuenta es del
-// directorio, con un bind. Quien la llama ya aplicó el tope de intentos.
+// directorio y no es esa, con un bind. La local va primero para que sirva con el directorio caído
+// (§8.3.4). Quien la llama ya aplicó el tope de intentos.
 func (s *Service) checkPassword(ctx context.Context, u repo.User, password string) error {
-	if isDirectory(u) {
-		if s.directory == nil {
-			return ErrNoLocalPassword
+	if u.PasswordHash != "" {
+		ok, err := VerifyPassword(ctx, u.PasswordHash, password)
+		if err != nil || ok {
+			return err
 		}
+	}
+	if isDirectory(u) && s.directory != nil {
 		return s.directory.VerifyPassword(ctx, u, password)
 	}
 	if u.PasswordHash == "" {
 		return ErrNoLocalPassword
 	}
-	ok, err := VerifyPassword(ctx, u.PasswordHash, password)
-	if err != nil {
-		return err
-	}
-	if !ok {
-		return ErrWrongPassword
-	}
-	return nil
+	return ErrWrongPassword
 }

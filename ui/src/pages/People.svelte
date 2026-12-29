@@ -28,7 +28,7 @@
     offboarding_at?: string;
     offboarded_at?: string;
   };
-  type Filter = 'all' | 'active' | 'invited' | 'leaving' | 'ldap' | 'local';
+  type Filter = 'all' | 'active' | 'invited' | 'leaving' | 'ldap' | 'local' | 'superadmin' | 'area_admin';
 
   // selfId: a sí mismo no se ofrece cerrar todas las sesiones; para eso está "Mis sesiones".
   let { selfId }: { selfId: string } = $props();
@@ -74,8 +74,11 @@
     leaving,
     ldap: (u) => u.auth_source === 'ldap',
     local: (u) => u.auth_source === 'local',
+    superadmin: (u) => u.is_global_admin,
+    // Con un área elegida, admin de esa área y no de cualquiera.
+    area_admin: (u) => u.areas.some((a) => a.role === 'admin' && (!areaId || a.id === areaId)),
   };
-  const filters: Filter[] = ['all', 'active', 'invited', 'leaving', 'ldap', 'local'];
+  const filters: Filter[] = ['all', 'active', 'invited', 'leaving', 'ldap', 'local', 'superadmin', 'area_admin'];
   // Áreas que existen entre las personas listadas, para filtrar por una sola (hay muchas).
   const areaOptions = $derived([...new Map(users.flatMap((u) => u.areas).map((a) => [a.id, a.name])).entries()].sort((a, b) => a[1].localeCompare(b[1])));
   const inArea = (u: User) => !areaId || u.areas.some((a) => a.id === areaId);

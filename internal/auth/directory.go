@@ -39,3 +39,9 @@ type Directory interface {
 func (s *Service) SetDirectory(d Directory) { s.directory = d }
 
 func isDirectory(u repo.User) bool { return u.AuthSource == "ldap" }
+
+// NeedsLocalPassword dice si hay que pedirle su contraseña local de emergencia a un superadmin del
+// directorio (§8.3.4). Sin directorio no podría probar quién es para crearla.
+func (s *Service) NeedsLocalPassword(u repo.User) bool {
+	return s.directory != nil && isDirectory(u) && u.IsGlobalAdmin && u.PasswordHash == ""
+}

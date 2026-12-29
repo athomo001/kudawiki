@@ -193,9 +193,11 @@ func (r *Repo) Reactivate(ctx context.Context, userID string) error {
 	return nil
 }
 
-// SetGlobalAdmin da o quita el rol de superadmin (B15).
+// SetGlobalAdmin da o quita el rol de superadmin (B15). Al quitarlo, una cuenta del directorio
+// pierde su contraseña local: sería una puerta que el directorio no controla (§8.3.4).
 func (r *Repo) SetGlobalAdmin(ctx context.Context, userID string, on bool) error {
-	return r.updateUser(ctx, `UPDATE users SET is_global_admin = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?`, on, userID)
+	return r.updateUser(ctx, `UPDATE users SET is_global_admin = ?, password_hash = CASE WHEN auth_source = 'ldap' AND NOT ? THEN NULL ELSE password_hash END,
+		updated_at = CURRENT_TIMESTAMP WHERE id = ?`, on, on, userID)
 }
 
 // Transfer es lo que pasó de una persona a otra en un área (§8.4).
@@ -391,7 +393,8 @@ func (r *Repo) CompleteOffboarding(ctx context.Context, userID string, receivers
 		}
 	}
 	res, err := tx.ExecContext(ctx,
-		`UPDATE users SET is_active = 0, is_global_admin = 0, offboarded_at = ?, offboarding_at = NULL,
+		`UPDATE users SET is_active = 0, is_global_admin = 0, password_hash = CASE WHEN auth_source = 'ldap' THEN NULL ELSE password_hash END,
+		   offboarded_at = ?, offboarding_at = NULL,
 		   vault_pubkey = NULL, vault_privkey_enc = NULL, vault_salt = NULL,
 		   offboarding_receiver_json = NULL, offboarding_by = NULL, updated_at = CURRENT_TIMESTAMP
 		 WHERE id = ? AND offboarded_at IS NULL`, sqlTime(at), userID)

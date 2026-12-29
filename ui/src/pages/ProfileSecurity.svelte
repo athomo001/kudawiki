@@ -8,18 +8,11 @@
   import Setting from '../components/Setting.svelte';
   import TotpSetup from '../components/TotpSetup.svelte';
   import PasskeyAdd from '../components/PasskeyAdd.svelte';
+  import PasswordForm from '../components/PasswordForm.svelte';
 
   // Mi perfil → Contraseña y acceso (SPEC §8.1, §8.2, §8.5.2, §15): cómo entra la persona. Cada
   // cosa se aplica al momento con su botón, porque pide confirmar quién es; no usa la barra.
   let { me, onchanged }: { me: Me; onchanged: () => Promise<void> } = $props();
-
-  let current = $state('');
-  let next = $state('');
-  let repeat = $state('');
-  let revokeOthers = $state(true);
-  let passwordBusy = $state(false);
-  let passwordDone = $state(false);
-  let passwordError = $state('');
 
   // Desactivar el 2FA pide la contraseña y un código (§8.1): una sesión abierta no alcanza.
   let disabling = $state(false);
@@ -33,26 +26,6 @@
   let passkeys = $state<PasskeyInfo[]>([]);
   let keyBusy = $state(false);
   let keyError = $state('');
-
-  async function changePassword(e: SubmitEvent) {
-    e.preventDefault();
-    passwordDone = false;
-    passwordError = '';
-    if (next !== repeat) {
-      passwordError = t('invite.mismatch');
-      return;
-    }
-    passwordBusy = true;
-    try {
-      await api('POST', '/me/password', { current_password: current, new_password: next, revoke_others: revokeOthers });
-      current = next = repeat = '';
-      passwordDone = true;
-    } catch (err) {
-      passwordError = errorText(codeOf(err));
-    } finally {
-      passwordBusy = false;
-    }
-  }
 
   async function disableTotp(e: SubmitEvent) {
     e.preventDefault();
@@ -91,39 +64,16 @@
 
 <PageHead context={`${t('profile.title')} · ${t('profile.group_security')}`} title={t('profile.nav_security')} description={t('profile.security_desc')} />
 
-<Setting title={t('profile.password')} description={me.auth_source === 'ldap' ? t('profile.password_directory') : t('profile.password_hint', { n: String(site.password_min) })}>
-  {#if me.auth_source === 'ldap'}
-    {#if site.password_help_url}
-      <p><a href={site.password_help_url} rel="noopener noreferrer" target="_blank">{t('auth.password_help')}</a></p>
-    {:else}
-      <p class="muted">{t('profile.password_directory')}</p>
-    {/if}
+<Setting
+  title={t('profile.password')}
+  description={me.auth_source !== 'ldap' ? t('profile.password_hint', { n: String(site.password_min) }) : me.is_global_admin ? t('profile.password_emergency') : t('profile.password_directory')}
+>
+  {#if me.auth_source !== 'ldap' || me.is_global_admin}
+    <PasswordForm {me} />
+  {:else if site.password_help_url}
+    <p><a href={site.password_help_url} rel="noopener noreferrer" target="_blank">{t('auth.password_help')}</a></p>
   {:else}
-    <form class="setting-fields" onsubmit={changePassword}>
-      <!-- El correo oculto ayuda al gestor de contraseñas a saber de qué cuenta es la clave nueva. -->
-      <input class="sr-only" type="email" autocomplete="username" value={me.email} readonly tabindex="-1" aria-hidden="true" />
-      <label class="field">
-        {t('profile.password_current')}
-        <input type="password" autocomplete="current-password" required bind:value={current} />
-      </label>
-      <div class="field-pair">
-        <label class="field">
-          {t('profile.password_new')}
-          <input type="password" autocomplete="new-password" required minlength={site.password_min} bind:value={next} />
-        </label>
-        <label class="field">
-          {t('auth.password_repeat')}
-          <input type="password" autocomplete="new-password" required bind:value={repeat} />
-        </label>
-      </div>
-      <label class="check">
-        <input type="checkbox" bind:checked={revokeOthers} />
-        {t('profile.revoke_others')}
-      </label>
-      {#if passwordError}<p class="error" role="alert">{passwordError}</p>{/if}
-      {#if passwordDone}<p role="status" class="notice">{t('profile.password_done')}</p>{/if}
-      <p class="form-actions"><button type="submit" class="primary" disabled={passwordBusy}>{passwordBusy ? t('common.saving') : t('profile.password_submit')}</button></p>
-    </form>
+    <p class="muted">{t('profile.password_directory')}</p>
   {/if}
 </Setting>
 

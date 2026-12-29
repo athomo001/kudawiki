@@ -102,6 +102,13 @@ Porque no tienes acceso. Kudawiki responde igual ante lo que no existe y lo que 
 Sí, en modo auditoría: solo lectura, confirmando antes su identidad, y cada cosa que abre queda
 registrada. Los sellados que tengas ahí no los puede abrir.
 
+### Si se cae el directorio (LDAP o AD), ¿quién puede entrar?
+
+Quien ya tenía la sesión abierta sigue trabajando hasta que venza (12 horas sin uso, o 7 días).
+No se le quitan sus áreas. Nadie que dependa del directorio puede iniciar una sesión nueva ni
+confirmar su identidad. Entran las cuentas locales y los superadmins, que además tienen una
+contraseña de la wiki para este caso.
+
 ### ¿Se puede entrar con Google o Microsoft (SSO)?
 
 Todavía no. Hoy se entra con cuentas locales, LDAP o Active Directory. OIDC y SAML están en

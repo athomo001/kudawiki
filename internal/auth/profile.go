@@ -41,6 +41,9 @@ func (s *Service) SetFullName(ctx context.Context, userID, name string) error {
 // ChangePassword es el cambio desde el perfil (§8.5.2). Pide la actual con el mismo tope de
 // intentos que el login: una sesión robada no sirve para adivinarla. revokeOthers cierra las
 // demás sesiones y deja abierta la de quien la cambia.
+//
+// Un superadmin del directorio crea y cambia aquí su contraseña local de emergencia (§8.3.4); como
+// actual vale la local o la de la red, así quien olvidó la local no queda trabado.
 func (s *Service) ChangePassword(ctx context.Context, userID, sessionToken, current, next string, revokeOthers bool) error {
 	if err := s.checkPolicy(ctx, next); err != nil {
 		return err
@@ -53,17 +56,11 @@ func (s *Service) ChangePassword(ctx context.Context, userID, sessionToken, curr
 	if err != nil {
 		return err
 	}
-	if isDirectory(u) { // la contraseña es la de la red: se cambia en el directorio
+	if isDirectory(u) && !u.IsGlobalAdmin { // la contraseña es la de la red: se cambia en el directorio
 		return ErrDirectoryManaged
 	}
-	ok := false
-	if u.PasswordHash != "" { // invitada sin aceptar: no hay nada que cambiar aquí
-		if ok, err = VerifyPassword(ctx, u.PasswordHash, current); err != nil {
-			return err
-		}
-	}
-	if !ok {
-		return ErrWrongPassword
+	if err := s.checkPassword(ctx, u, current); err != nil {
+		return err
 	}
 	hash, err := HashPassword(ctx, next)
 	if err != nil {
