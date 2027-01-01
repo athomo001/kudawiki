@@ -3,7 +3,7 @@
 
 # Etapa 1: frontend. Node 26 no trae corepack: pnpm es el binario standalone del
 # release, con versión fijada y hash verificado (SPEC §15). Nunca npm.
-FROM --platform=$BUILDPLATFORM node:26-bookworm-slim@sha256:28147155d47dc31abe0a46e0d12b59b2fb3d0a2dcc5dc65fce76a074180b16fe AS ui
+FROM --platform=$BUILDPLATFORM node:26-bookworm-slim@sha256:91800df00693b328158b9ed5ed77eb28d63afdba500fed37789eed57dc17e214 AS ui
 ARG PNPM_VERSION=12.16.1
 ADD --checksum=sha256:565ff81174a14f6f7bd5d84c1b17e51031a80230d370a1fe24be5d16bd02a825 \
     https://github.com/pnpm/pnpm/releases/download/v${PNPM_VERSION}/pnpm-linux-x64.tar.gz /tmp/pnpm.tar.gz
@@ -16,7 +16,7 @@ COPY ui/ ./
 RUN pnpm build
 
 # Etapa 2: binario estático, sin CGO.
-FROM --platform=$BUILDPLATFORM golang:1.27-bookworm@sha256:d4287285014a0f2664e06158c254c19ac707abbdc2120e66cf6a5b6b6d29ed8f AS build
+FROM --platform=$BUILDPLATFORM golang:1.27-bookworm@sha256:d545147393d9f53226bb60624f0f53a6173493c9d3eb456ec800e15b9152036e AS build
 ARG TARGETOS TARGETARCH
 # La pone release.yml desde la etiqueta (§13.9); un build local queda como "dev".
 ARG VERSION=dev
